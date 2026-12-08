@@ -389,7 +389,7 @@ public class SearchToolTest {
 
     @Test
     public void testCall_NonStringSdh_IsInvalidParams() {
-        assertRejectedAsInvalidParams(Map.of("q", "test", "sdh", Integer.valueOf(1)), "sdh");
+        assertRejectedAsInvalidParams(Map.of("q", "test", "collapse_group", Integer.valueOf(1)), "collapse_group");
     }
 
     @Test
@@ -423,7 +423,7 @@ public class SearchToolTest {
         final Map<String, Object> arguments = new HashMap<>();
         arguments.put("q", "test");
         arguments.put("sort", "score.desc");
-        arguments.put("sdh", "hash");
+        arguments.put("collapse_group", "hash");
         arguments.put("fields", Map.of("label", List.of("label1")));
         arguments.put("as", Map.of("sitesearch", List.of("example.com")));
         arguments.put("ex_q", List.of("extra"));

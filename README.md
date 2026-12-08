@@ -305,11 +305,11 @@ A `search` result carries more than the hits, and a client that ignores the rest
   of the previous response back as `fusion_offset` with every request whose `start` is above 0; without it a deep
   page skips or repeats up to that many documents. It is 0 when the results were not fused, and an unneeded
   `fusion_offset` is harmless there.
-- **`collapsed` says you may not be able to reach `total`.** Fess's `result.collapsed` setting — `true` in
+- **`collapsed` says you may not be able to reach `total`.** Fess's `result.collapsed` setting — `true` (that is, `minhash`) in
   the shipped `system.properties` — folds near-duplicate results *after* the count is taken, so with it on,
   fewer than `total` items are obtainable however far you page. Measured on a corpus of 30 near-identical
   documents: `total` is 30 with `total_relation` `EQUAL_TO`, 29 items come back, and `start=29` yields an
-  empty array. Fess's own `/api/v2/search` reports the same split. Set `result.collapsed=false` if you need
+  empty array. Fess's own `/api/v2/search` reports the same split. Set `result.collapsed=none` (or `host` or `site`, whose `total` counts the hosts or sites) if you need
   the two numbers to agree.
 - **`partial` says the search did not complete.** A search that timed out, or that never reached a working
   search engine at all, still returns an ordinary short or empty result with no error. Without checking this
@@ -886,7 +886,7 @@ A missing `ref`, `argument`, `argument.name`, or (for `ref/prompt`) `ref.name` i
 | `lang` | string | No | Language filter |
 | `as` | object | No | Advanced search conditions keyed by condition name (`q`, `epq`, `oq`, `nq`, `filetype`, `sitesearch`, `timestamp`, `occt`), each an array of strings. Combined with `q`, never instead of it — see the note below. |
 | `ex_q` | array of string | No | Extra queries |
-| `sdh` | string | No | Similar document hash |
+| `collapse_group` | string | No | Lists the documents of one collapse group: the `collapsed_docs_group` of a hit |
 
 **Result** (`structuredContent`)
 
@@ -897,7 +897,7 @@ A missing `ref`, `argument`, `argument.name`, or (for `ref/prompt`) `ref.name` i
 | `total_relation` | string | No | `EQUAL_TO` when `total` is exact, `GREATER_THAN_OR_EQUAL_TO` when the engine stopped counting. Omitted rather than fabricated when Fess did not supply one. |
 | `has_more` | boolean | Yes | Whether a page exists after this one |
 | `fusion_offset` | integer | Yes | `0` unless rank fusion shifted the pages; send it back as `fusion_offset` when requesting a later page |
-| `collapsed` | boolean | Yes | Whether near-duplicate results were folded, so fewer than `total` items are obtainable |
+| `collapsed` | boolean | Yes | Whether results were folded (`result.collapsed` is not `none`), so fewer than `total` items may be obtainable |
 | `partial` | boolean | Yes | Whether the search did not complete, so these results are not the whole answer |
 | `timed_out` | boolean | Yes | Whether the search engine stopped collecting because the query timeout elapsed |
 | `shard_failed` | boolean | Yes | Whether part of the index failed to answer, so matching documents may be missing |
@@ -936,7 +936,7 @@ failed), `config` (`max_page_size`), and `system` (`memory` with `total_bytes`, 
 
 ### Argument type checking
 
-An argument's **top-level** JSON type is enforced: `q`, `sort`, and `sdh` must be strings, `fields` and `as`
+An argument's **top-level** JSON type is enforced: `q`, `sort`, and `collapse_group` must be strings, `fields` and `as`
 objects, `ex_q` an array. A mismatch is `-32602` naming the argument and the expected type, for example
 `Invalid type for parameter: q (expected a string)`. The same holds for `q` on `suggest` and `doc_id` on
 `get_document`.
