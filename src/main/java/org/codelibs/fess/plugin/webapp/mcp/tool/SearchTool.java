@@ -30,6 +30,7 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.codelibs.fess.entity.CollapseType;
 import org.codelibs.fess.entity.FacetInfo;
 import org.codelibs.core.lang.StringUtil;
 import org.codelibs.fess.entity.GeoInfo;
@@ -97,7 +98,8 @@ public class SearchTool implements McpTool {
         properties.put("as", Map.of("type", "object", "description",
                 "advanced search conditions, keyed by condition name, e.g. {\"sitesearch\": [\"example.com\"]}"));
         properties.put("ex_q", Map.of("type", "array", "description", "extra queries", "items", Map.of("type", "string")));
-        properties.put("sdh", Map.of("type", "string", "description", "similar document hash"));
+        properties.put("collapse_group",
+                Map.of("type", "string", "description", "value of collapsed_docs_group of a hit: lists the documents of that group"));
 
         final Map<String, Object> schema = new HashMap<>();
         schema.put("type", "object");
@@ -243,7 +245,7 @@ public class SearchTool implements McpTool {
      * <p>
      * {@code getInputSchema()} is advertised over {@code tools/list} and, until this check
      * existed, applied nowhere: {@code buildRequestParams} casts {@code q}, {@code sort},
-     * {@code sdh}, {@code fields}, {@code as}, and {@code ex_q} straight out of the argument map,
+     * {@code collapse_group}, {@code fields}, {@code as}, and {@code ex_q} straight out of the argument map,
      * so {@code {"q": 1}} used to surface as a raw JVM message
      * ({@code "class java.lang.Integer cannot be cast to class java.lang.String ..."}) rather
      * than the {@code -32602} the MCP specification requires ("Servers MUST: Validate all tool
@@ -287,7 +289,7 @@ public class SearchTool implements McpTool {
         }
         requireTypeIfPresent(arguments, "q", String.class, "a string");
         requireTypeIfPresent(arguments, "sort", String.class, "a string");
-        requireTypeIfPresent(arguments, "sdh", String.class, "a string");
+        requireTypeIfPresent(arguments, "collapse_group", String.class, "a string");
         requireTypeIfPresent(arguments, "fields", Map.class, "an object");
         requireTypeIfPresent(arguments, "as", Map.class, "an object");
         requireTypeIfPresent(arguments, "ex_q", List.class, "an array");
@@ -762,8 +764,8 @@ public class SearchTool implements McpTool {
             }
 
             @Override
-            public String getSimilarDocHash() {
-                return (String) paramMap.get("sdh");
+            public String getCollapseGroup() {
+                return (String) paramMap.get("collapse_group");
             }
 
             @Override
@@ -781,7 +783,7 @@ public class SearchTool implements McpTool {
      * @return {@code true} when result collapsing is active for this deployment
      */
     protected boolean isResultCollapsed() {
-        return getFessConfig().isResultCollapsed();
+        return getFessConfig().getResultCollapseType() != CollapseType.NONE;
     }
 
     /**

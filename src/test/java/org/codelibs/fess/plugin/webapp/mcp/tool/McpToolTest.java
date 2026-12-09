@@ -53,7 +53,7 @@ public class McpToolTest {
         assertFalse(properties.containsKey("preference"), "preference was declared but never read");
         assertTrue(properties.containsKey("as"), "as is read at McpApiManager:686 and must be declared");
         assertTrue(properties.containsKey("ex_q"), "ex_q is read at McpApiManager:780");
-        assertTrue(properties.containsKey("sdh"), "sdh is read at McpApiManager:801");
+        assertTrue(properties.containsKey("collapse_group"), "collapse_group is read at McpApiManager:801");
         assertFalse(((Map<String, Object>) properties.get("num")).containsKey("default"),
                 "the default lives in mcp.default.page.size, not in the schema");
     }
