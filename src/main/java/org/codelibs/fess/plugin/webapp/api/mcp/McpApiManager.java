@@ -37,6 +37,7 @@ import org.codelibs.fess.plugin.webapp.mcp.ErrorCode;
 import org.codelibs.fess.plugin.webapp.mcp.McpConstants;
 import org.codelibs.fess.plugin.webapp.mcp.OriginValidator;
 import org.codelibs.fess.plugin.webapp.mcp.RateLimiter;
+import org.codelibs.fess.plugin.webapp.mcp.auth.FessOAuthAuthenticator;
 import org.codelibs.fess.plugin.webapp.mcp.auth.FessTokenAuthenticator;
 import org.codelibs.fess.plugin.webapp.mcp.auth.McpAuthenticator;
 import org.codelibs.fess.plugin.webapp.mcp.auth.McpPrincipal;
@@ -52,6 +53,7 @@ import org.codelibs.fess.plugin.webapp.mcp.handler.ResourcesReadHandler;
 import org.codelibs.fess.plugin.webapp.mcp.handler.ToolsCallHandler;
 import org.codelibs.fess.plugin.webapp.mcp.handler.ToolsListHandler;
 import org.codelibs.fess.plugin.webapp.mcp.json.Json;
+import org.codelibs.fess.plugin.webapp.mcp.oauth.OAuthServer;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.HeaderValidator;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpCallContext;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpDispatcher;
@@ -116,6 +118,9 @@ public class McpApiManager extends BaseApiManager {
      * visibility rationale as {@link #AUTH_MODE_NONE}.
      */
     public static final String AUTH_MODE_OAUTH = "oauth";
+
+    /** {@code mcp.auth.mode} value selecting the built-in authorization server, {@link FessOAuthAuthenticator}. */
+    public static final String AUTH_MODE_FESS_OAUTH = OAuthServer.AUTH_MODE;
 
     /**
      * The shared rate limiter together with the {@code mcp.rate.limit.per.minute} value it was
@@ -199,6 +204,9 @@ public class McpApiManager extends BaseApiManager {
      */
     private final OAuthResourceServerAuthenticator oauthAuthenticator = new OAuthResourceServerAuthenticator();
 
+    /** The {@code mcp.auth.mode=fess_oauth} authenticator; it reaches the container only when it is used. */
+    private final McpAuthenticator fessOAuthAuthenticator = new FessOAuthAuthenticator(this::getOAuthServer);
+
     /**
      * The last {@link AuthState} {@link #getAuthenticator()} resolved, so a change can be told
      * apart from a repeat.
@@ -229,8 +237,17 @@ public class McpApiManager extends BaseApiManager {
      */
     protected enum AuthState {
 
-        /** {@link NoneAuthenticator}: the default, and every unrecognised mode string. */
+        /** {@link NoneAuthenticator}: the default, {@code none} or a blank value. */
         NONE(false),
+
+        /** {@link FessOAuthAuthenticator}: a token of the built-in authorization server is required. */
+        FESS_OAUTH(true),
+
+        /** {@code fess_oauth} without a usable issuer: every request is refused with 503. */
+        FESS_OAUTH_UNUSABLE(true),
+
+        /** An unrecognised mode: every request is refused with 503 instead of being served anonymously. */
+        UNKNOWN(true),
 
         /** {@link FessTokenAuthenticator}: a Fess access token is required. */
         FESS_TOKEN(true),
@@ -349,7 +366,18 @@ public class McpApiManager extends BaseApiManager {
         if (AUTH_MODE_OAUTH.equals(authMode)) {
             return getOAuthAuthenticator().isUsable() ? AuthState.OAUTH : AuthState.OAUTH_UNUSABLE;
         }
-        return AuthState.NONE;
+        if (AUTH_MODE_FESS_OAUTH.equals(authMode)) {
+            return getOAuthServer().getConfig().isPresent() ? AuthState.FESS_OAUTH : AuthState.FESS_OAUTH_UNUSABLE;
+        }
+        if (authMode == null || authMode.isEmpty() || AUTH_MODE_NONE.equals(authMode)) {
+            return AuthState.NONE;
+        }
+        return AuthState.UNKNOWN;
+    }
+
+    /** Returns the built-in authorization server component. */
+    protected OAuthServer getOAuthServer() {
+        return ComponentUtil.getComponent(OAuthServer.class);
     }
 
     /**
@@ -414,7 +442,15 @@ public class McpApiManager extends BaseApiManager {
                     + "end in /mcp (the only resource path this server's metadata endpoint serves); and mcp.oauth.jwks.uri "
                     + "must be set to the authorization server's JWKS endpoint.");
         }
-        if (!state.isAuthenticated()) {
+        if (state == AuthState.UNKNOWN) {
+            logger.error("[MCP] mcp.auth.mode={} is not a known mode, so /mcp answers 503. Use none, fess_token, oauth or fess_oauth.",
+                    authMode);
+        } else if (state == AuthState.FESS_OAUTH_UNUSABLE) {
+            logger.error(
+                    "[MCP] mcp.auth.mode=fess_oauth needs {} set to the public https URL of this Fess (http is allowed for "
+                            + "localhost only), so /mcp answers 503. mcp.oauth.issuer belongs to mcp.auth.mode=oauth.",
+                    OAuthServer.ISSUER_PROPERTY);
+        } else if (!state.isAuthenticated()) {
             if (logger.isWarnEnabled()) {
                 logger.warn(
                         "[MCP] mcp.auth.mode={} - every /mcp caller is treated as anonymous{}. "
@@ -1003,6 +1039,11 @@ public class McpApiManager extends BaseApiManager {
             return fessTokenAuthenticator;
         case OAUTH:
             return getOAuthAuthenticator();
+        case FESS_OAUTH:
+        case FESS_OAUTH_UNUSABLE:
+            return fessOAuthAuthenticator;
+        case UNKNOWN:
+            throw new McpError(HttpServletResponse.SC_SERVICE_UNAVAILABLE, ErrorCode.InternalError, "mcp.auth.mode is not a known mode.");
         default:
             return noneAuthenticator;
         }

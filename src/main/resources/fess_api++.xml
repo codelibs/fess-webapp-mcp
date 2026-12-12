@@ -8,4 +8,13 @@
 	<component name="mcpMetadataApiManager"
 		class="org.codelibs.fess.plugin.webapp.api.mcp.McpMetadataApiManager">
 	</component>
+	<component name="mcpOAuthServer"
+		class="org.codelibs.fess.plugin.webapp.mcp.oauth.OAuthServer">
+	</component>
+	<component name="mcpOAuthApiManager"
+		class="org.codelibs.fess.plugin.webapp.api.mcp.McpOAuthApiManager">
+	</component>
+	<component name="mcpAuthorizationServerMetadataApiManager"
+		class="org.codelibs.fess.plugin.webapp.api.mcp.McpAuthorizationServerMetadataApiManager">
+	</component>
 </components>

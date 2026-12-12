@@ -1,0 +1,114 @@
+/*
+ * Copyright 2012-2025 CodeLibs Project and the Others.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
+ * either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+package org.codelibs.fess.plugin.webapp.mcp.oauth;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.codelibs.core.lang.StringUtil;
+import org.codelibs.core.timer.TimeoutManager;
+import org.codelibs.fess.app.service.UserService;
+import org.codelibs.fess.mylasta.action.FessUserBean;
+import org.codelibs.fess.mylasta.direction.FessConfig;
+import org.codelibs.fess.opensearch.user.exentity.User;
+import org.codelibs.fess.plugin.webapp.mcp.McpSystemProperties;
+import org.codelibs.fess.util.ComponentUtil;
+
+import jakarta.annotation.PostConstruct;
+
+/**
+ * The container component that connects {@link OAuthService} to this Fess: its settings, its user index
+ * and the periodic removal of expired documents.
+ */
+public class OAuthServer {
+
+    private static final Logger logger = LogManager.getLogger(OAuthServer.class);
+
+    /** The {@code mcp.auth.mode} value that turns the built-in authorization server on. */
+    public static final String AUTH_MODE = "fess_oauth";
+
+    public static final String ISSUER_PROPERTY = "mcp.oauth.server.issuer";
+
+    private static final int CLEANUP_INTERVAL_SECONDS = 600;
+
+    private final OAuthService service = new OAuthService(new OpenSearchOAuthStore(), this::findLocalUser,
+            () -> ComponentUtil.getFessConfig().getPasswordChangedCheckIntervalAsInteger() * 1000L, System::currentTimeMillis);
+
+    @PostConstruct
+    public void register() {
+        TimeoutManager.getInstance().addTimeoutTarget(this::cleanup, CLEANUP_INTERVAL_SECONDS, true);
+    }
+
+    public OAuthService getService() {
+        return service;
+    }
+
+    /** Returns the settings, or empty when the issuer is missing or unusable. */
+    public Optional<OAuthServerConfig> getConfig() {
+        final FessConfig fessConfig = ComponentUtil.getFessConfig();
+        return OAuthServerConfig.normalizeIssuer(fessConfig.getSystemProperty(ISSUER_PROPERTY, StringUtil.EMPTY))
+                .map(issuer -> new OAuthServerConfig(issuer, seconds(fessConfig, "mcp.oauth.server.access.token.ttl.seconds", 3600),
+                        seconds(fessConfig, "mcp.oauth.server.grant.ttl.seconds", 604800),
+                        seconds(fessConfig, "mcp.oauth.server.external.grant.ttl.seconds", 28800)));
+    }
+
+    private static long seconds(final FessConfig fessConfig, final String key, final int defaultValue) {
+        final int value = McpSystemProperties.getAsInt(fessConfig, key, defaultValue);
+        return value > 0 ? value : defaultValue;
+    }
+
+    /**
+     * Describes the logged-in user as the owner of a grant. A local user carries the fields of the document
+     * the session's permissions came from, so a later difference from the stored document ends the grant.
+     */
+    public static OAuthUser toOAuthUser(final FessUserBean userBean) {
+        final List<String> permissions = Arrays.asList(userBean.getPermissions());
+        if (userBean.getFessUser() instanceof final User user) {
+            final Long changedAt = userBean.getPasswordChangedAt() != null ? userBean.getPasswordChangedAt() : user.getPasswordChangedAt();
+            return new OAuthUser(OAuthUser.TYPE_LOCAL, userBean.getUserId(), permissions, toLocalUser(user, changedAt));
+        }
+        return new OAuthUser(userBean.getFessUser().getClass().getSimpleName(), userBean.getUserId(), permissions, null);
+    }
+
+    private static OAuthUser.LocalUser toLocalUser(final User user, final Long passwordChangedAt) {
+        return new OAuthUser.LocalUser(user.getId(), passwordChangedAt != null ? passwordChangedAt : 0L, sorted(user.getRoles()),
+                sorted(user.getGroups()));
+    }
+
+    private static List<String> sorted(final String[] values) {
+        return values == null ? List.of() : Arrays.stream(values).sorted().toList();
+    }
+
+    private Optional<OAuthUser.LocalUser> findLocalUser(final String name) {
+        return ComponentUtil.getComponent(UserService.class)
+                .getUserByName(name)
+                .map(user -> Optional.of(toLocalUser(user, user.getPasswordChangedAt())))
+                .orElse(Optional.empty());
+    }
+
+    private void cleanup() {
+        try {
+            if (AUTH_MODE.equalsIgnoreCase(ComponentUtil.getFessConfig().getSystemProperty("mcp.auth.mode", StringUtil.EMPTY).trim())) {
+                service.cleanup();
+            }
+        } catch (final RuntimeException e) {
+            logger.warn("[MCP] Failed to remove expired OAuth documents.", e);
+        }
+    }
+}
