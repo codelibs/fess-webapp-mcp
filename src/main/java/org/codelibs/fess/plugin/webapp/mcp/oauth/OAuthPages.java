@@ -86,14 +86,13 @@ public class OAuthPages {
      */
     public String consent(final String action, final String consentId, final String userId, final OAuthService.Client client,
             final String redirectUri) {
-        final URI redirect = URI.create(redirectUri);
         final String clientName = client.clientName().isEmpty() ? text("consent.unnamed") : client.clientName();
         final StringBuilder body = new StringBuilder("<dl>");
         entry(body, "consent.signedInAs", userId);
         entry(body, "consent.clientName", clientName);
         entry(body, "consent.clientId", client.clientId().substring(0, Math.min(16, client.clientId().length())));
         entry(body, "consent.registered", time(client.createdAt()));
-        entry(body, "consent.redirectHost", redirect.getRawAuthority());
+        entry(body, "consent.redirectHost", redirectUri);
         entry(body, "consent.access", text("consent.accessValue"));
         body.append("</dl><p>")
                 .append(escape(text("consent.warning")))

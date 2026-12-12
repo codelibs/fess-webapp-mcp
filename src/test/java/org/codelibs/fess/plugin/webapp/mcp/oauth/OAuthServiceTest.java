@@ -27,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -152,13 +153,82 @@ public class OAuthServiceTest {
     }
 
     @Test
-    public void testPendingRegistrationsAreLimited() {
-        for (int i = 0; i < OAuthService.MAX_UNAUTHORIZED_CLIENTS; i++) {
+    public void testAFullSetOfPendingRegistrationsDropsTheOldestInsteadOfRefusing() {
+        final String oldest = register();
+        now++;
+        final String second = register();
+        now++;
+        for (int i = 2; i < OAuthService.MAX_UNAUTHORIZED_CLIENTS; i++) {
             register();
         }
-        assertEquals("temporarily_unavailable", errorOf(this::register));
-        now += OAuthService.CONSENT_TTL_MILLIS + 1;
-        register();
+        final String latest = register();
+        assertTrue(service.findClient(oldest).isEmpty());
+        assertTrue(service.findClient(second).isPresent());
+        assertTrue(service.findClient(latest).isPresent());
+    }
+
+    @Test
+    public void testAClientIsKeptFromEvictionOnlyOnceItHasTokens() {
+        final String consented = register();
+        final OAuthService.Client client = service.requireClient(authorizeParams(consented));
+        service.decide(service.createConsent(service.parseAuthorization(client, authorizeParams(consented), config), local, "sid"), true,
+                local, "sid", config);
+        assertEquals(1, store.count(Map.of("type", "client", "authorized", false)));
+        final String exchanged = register();
+        tokens(exchanged, local);
+        assertEquals(1, store.count(Map.of("type", "client", "authorized", true)));
+    }
+
+    @Test
+    public void testAnOverlongClientIdIsNotLookedUp() {
+        store.failure = new IllegalStateException("not to be called");
+        assertTrue(service.findClient("x".repeat(101)).isEmpty());
+    }
+
+    @Test
+    public void testAUserKeepsOnlyTheNewestGrants() {
+        final String clientId = register();
+        final Object first = tokens(clientId, local).get("access_token");
+        Object last = null;
+        for (int i = 0; i < OAuthService.MAX_GRANTS_PER_USER; i++) {
+            now++;
+            last = tokens(clientId, local).get("access_token");
+        }
+        assertUnusable(first);
+        service.authenticate((String) last, config);
+        assertEquals(OAuthService.MAX_GRANTS_PER_USER, store.count(Map.of("type", "grant")));
+    }
+
+    @Test
+    public void testGrantsAreListedNewestFirst() {
+        final String clientId = register();
+        tokens(clientId, local);
+        now += 1000;
+        tokens(clientId, local);
+        final List<OAuthService.Grant> grants = service.listGrants(local, false);
+        assertTrue(grants.get(0).createdAt() > grants.get(1).createdAt());
+    }
+
+    @Test
+    public void testGrantAndRevocationAreAudited() {
+        final List<String> records = new ArrayList<>();
+        final OAuthService audited = new OAuthService(store, name -> Optional.ofNullable(stored), () -> 0L, () -> now, (action,
+                params) -> records.add(action + " " + params.get("user") + " " + params.get("client_id") + " " + params.get("reason")));
+        final String clientId = register();
+        final OAuthService.Client client = audited.requireClient(authorizeParams(clientId));
+        final String code = query(
+                audited.decide(audited.createConsent(audited.parseAuthorization(client, authorizeParams(clientId), config), local, "sid"),
+                        true, local, "sid", config)).get("code");
+        audited.token(codeForm(clientId, code), config);
+        assertEquals("invalid_grant", errorOf(() -> audited.token(codeForm(clientId, code), config)));
+        assertEquals(List.of("mcp_oauth_grant " + local.id() + " " + clientId + " null",
+                "mcp_oauth_revoke " + local.id() + " " + clientId + " authorization code was presented again"), records);
+    }
+
+    @Test
+    public void testBlankAndRepeatedNamesDoNotCountAsAChange() {
+        assertEquals(new OAuthUser.LocalUser("d", 1, List.of("a", "b"), List.of()),
+                new OAuthUser.LocalUser("d", 1, List.of("b", "", "a", "a"), List.of(" ")));
     }
 
     // ----- authorization

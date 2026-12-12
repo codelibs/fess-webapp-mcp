@@ -96,10 +96,19 @@ public class OpenSearchOAuthStore implements OAuthStore {
 
     @Override
     public List<Map<String, Object>> find(final Map<String, Object> terms, final int size) {
+        return search(terms, size, SortOrder.ASC);
+    }
+
+    @Override
+    public List<Map<String, Object>> findNewest(final Map<String, Object> terms, final int size) {
+        return search(terms, size, SortOrder.DESC);
+    }
+
+    private List<Map<String, Object>> search(final Map<String, Object> terms, final int size, final SortOrder order) {
         final List<Map<String, Object>> sources = new ArrayList<>();
         for (final SearchHit hit : client().prepareSearch(index())
                 .setQuery(query(terms))
-                .addSort("created_at", SortOrder.ASC)
+                .addSort("created_at", order)
                 .setSize(size)
                 .execute()
                 .actionGet(timeout())

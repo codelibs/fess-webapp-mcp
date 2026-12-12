@@ -64,6 +64,15 @@ public interface OAuthStore {
     List<Map<String, Object>> find(Map<String, Object> terms, int size);
 
     /**
+     * Returns the documents whose fields equal all of {@code terms}, newest first.
+     *
+     * @param terms field values that must all match
+     * @param size the maximum number of documents
+     * @return the documents
+     */
+    List<Map<String, Object>> findNewest(Map<String, Object> terms, int size);
+
+    /**
      * Counts the matching documents.
      *
      * @param terms field values that must all match

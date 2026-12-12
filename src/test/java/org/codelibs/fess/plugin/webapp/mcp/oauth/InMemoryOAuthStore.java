@@ -71,6 +71,17 @@ public class InMemoryOAuthStore implements OAuthStore {
     }
 
     @Override
+    public List<Map<String, Object>> findNewest(final Map<String, Object> terms, final int size) {
+        check();
+        return new ArrayList<>(docs.values()
+                .stream()
+                .filter(d -> matches(d, terms))
+                .sorted(Comparator.<Map<String, Object>> comparingLong(d -> number(d, "created_at")).reversed())
+                .limit(size)
+                .toList());
+    }
+
+    @Override
     public long count(final Map<String, Object> terms) {
         check();
         return docs.values().stream().filter(d -> matches(d, terms)).count();

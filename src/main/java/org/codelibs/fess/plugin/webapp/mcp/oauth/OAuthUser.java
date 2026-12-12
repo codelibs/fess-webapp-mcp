@@ -47,5 +47,14 @@ public record OAuthUser(String type, String id, List<String> permissions, LocalU
      * @param groups the group names, sorted
      */
     public record LocalUser(String docId, long passwordChangedAt, List<String> roles, List<String> groups) {
+        /** Compares names the way Fess does: order, blanks and duplicates do not matter. */
+        public LocalUser {
+            roles = names(roles);
+            groups = names(groups);
+        }
+
+        private static List<String> names(final List<String> values) {
+            return values == null ? List.of() : values.stream().filter(v -> v != null && !v.isBlank()).distinct().sorted().toList();
+        }
     }
 }

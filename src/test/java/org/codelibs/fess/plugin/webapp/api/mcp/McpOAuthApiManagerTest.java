@@ -303,7 +303,7 @@ public class McpOAuthApiManagerTest {
         final String html = McpHttpTestSupport.bodyOf(response);
         assertFalse(html.contains("<script>"));
         assertTrue(html.contains("&lt;script&gt;"));
-        assertTrue(html.contains("127.0.0.1:5000"));
+        assertTrue(html.contains("<dd>http://127.0.0.1:5000/cb</dd>"), html);
         assertTrue(html.contains("action=\"" + ISSUER + "/mcp-oauth/consent\""));
         final String policy = response.getHeader("Content-Security-Policy");
         assertTrue(policy.contains("frame-ancestors 'none'"), policy);
@@ -392,4 +392,22 @@ public class McpOAuthApiManagerTest {
         assertEquals(503, response.getStatus());
         assertNotNull(Json.parseObject(McpHttpTestSupport.bodyOf(response)).get("error"));
     }
+
+    @Test
+    public void testAddressesOfOneIpv6NetworkShareARateLimit() {
+        assertEquals(McpOAuthApiManager.rateLimitKey("2001:db8:1:2::1"), McpOAuthApiManager.rateLimitKey("2001:db8:1:2:ffff::9"));
+        assertFalse(McpOAuthApiManager.rateLimitKey("2001:db8:1:2::1").equals(McpOAuthApiManager.rateLimitKey("2001:db8:1:3::1")));
+        assertEquals("192.0.2.1", McpOAuthApiManager.rateLimitKey("192.0.2.1"));
+    }
+
+    @Test
+    public void testAuthorizationRequestsOfOneUserAreRateLimited() {
+        final String clientId = register();
+        manager.loginUser = user(FessUser.PermissionState.RESOLVED);
+        for (int i = 0; i < 30; i++) {
+            assertEquals(200, send(authorizeRequest(Map.of("client_id", clientId))).getStatus());
+        }
+        assertEquals(429, send(authorizeRequest(Map.of("client_id", clientId))).getStatus());
+    }
+
 }

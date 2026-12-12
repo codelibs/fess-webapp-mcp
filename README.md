@@ -396,11 +396,16 @@ The issuer is the public base URL of Fess, including a context path. It must be 
 
 **How long access lasts.** Access tokens live for 1 hour and are refreshed by the client. A grant ends after 7 days
 for a local user and 8 hours for any other user. A local user's grant also ends when the password, roles, or
-groups change or the user is deleted. **For LDAP and SSO users the permissions are those of the sign-in**: disabling
+groups change or the user is deleted: refresh is refused at once, and `/mcp` follows within
+`password.changed.check.interval` seconds (60 by default), as web sessions do. **For LDAP and SSO users the permissions are those of the sign-in**: disabling
 the account or signing out at the identity provider takes effect only when the grant expires.
 
+Each user keeps at most 50 grants; approving another client ends the oldest one. Registrations that nobody has
+approved are limited to 1000, and the oldest are dropped. Grants and revocations are written to the audit log
+(`mcp_oauth_grant`, `mcp_oauth_revoke`).
+
 Users review and revoke their grants at `<issuer>/mcp-oauth/grants`; administrators see everyone's. Signing out of
-Fess, or switching `mcp.auth.mode` away and back, does not revoke them.
+Fess, or switching `mcp.auth.mode` away and back, does not revoke them. The page lists the newest 1000.
 
 | Property | Default | Description |
 |----------|---------|-------------|

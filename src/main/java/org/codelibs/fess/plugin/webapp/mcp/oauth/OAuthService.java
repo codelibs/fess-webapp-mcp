@@ -23,11 +23,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.codelibs.fess.util.LogUtil;
 
 /**
  * The built-in authorization server without its HTTP surface: client registration, consent, the
@@ -70,6 +72,12 @@ public class OAuthService {
 
     private static final int MAX_LISTED_GRANTS = 1000;
 
+    static final int MAX_GRANTS_PER_USER = 50;
+
+    private static final int MAX_CLIENT_ID_LENGTH = 100;
+
+    private static final int MAX_EVICTIONS = 100;
+
     private static final String TYPE = "type";
 
     private static final String EXPIRES_AT = "expires_at";
@@ -81,6 +89,8 @@ public class OAuthService {
     private static final String GRANT_ID = "grant_id";
 
     private final OAuthStore store;
+
+    private final BiConsumer<String, Map<String, String>> audit;
 
     private final Function<String, Optional<OAuthUser.LocalUser>> localUsers;
 
@@ -101,6 +111,21 @@ public class OAuthService {
      */
     public OAuthService(final OAuthStore store, final Function<String, Optional<OAuthUser.LocalUser>> localUsers,
             final LongSupplier localCheckIntervalMillis, final LongSupplier clock) {
+        this(store, localUsers, localCheckIntervalMillis, clock, (action, params) -> {});
+    }
+
+    /**
+     * Creates the service with an audit trail.
+     *
+     * @param store where credentials are kept
+     * @param localUsers looks up the stored document of a local user
+     * @param localCheckIntervalMillis how long a comparison with that document is trusted
+     * @param clock the current time in milliseconds
+     * @param audit receives each grant and revocation
+     */
+    public OAuthService(final OAuthStore store, final Function<String, Optional<OAuthUser.LocalUser>> localUsers,
+            final LongSupplier localCheckIntervalMillis, final LongSupplier clock, final BiConsumer<String, Map<String, String>> audit) {
+        this.audit = audit;
         this.store = store;
         this.localUsers = localUsers;
         this.localCheckIntervalMillis = localCheckIntervalMillis;
@@ -179,11 +204,10 @@ public class OAuthService {
 
         final long now = clock.getAsLong();
         final Map<String, Object> unauthorized = Map.of(TYPE, "client", "authorized", false);
-        if (store.count(unauthorized) >= MAX_UNAUTHORIZED_CLIENTS) {
-            store.deleteOlder(unauthorized, CREATED_AT, now - CONSENT_TTL_MILLIS);
-            if (store.count(unauthorized) >= MAX_UNAUTHORIZED_CLIENTS) {
-                throw new OAuthException(503, "temporarily_unavailable", "Too many pending registrations. Try again later.");
-            }
+        final long excess = store.count(unauthorized) - MAX_UNAUTHORIZED_CLIENTS + 1;
+        if (excess > 0) {
+            // The oldest go first: refusing instead would let anyone lock every new client out.
+            store.find(unauthorized, (int) Math.min(excess, MAX_EVICTIONS)).forEach(s -> store.delete("client:" + string(s, CLIENT_ID)));
         }
 
         final String clientId = OAuthTokens.random("fmcp_cl_");
@@ -252,20 +276,18 @@ public class OAuthService {
      * @return the client, or empty
      */
     public Optional<Client> findClient(final String clientId) {
-        if (clientId == null || clientId.isEmpty()) {
+        if (clientId == null || clientId.isEmpty() || clientId.length() > MAX_CLIENT_ID_LENGTH) {
             return Optional.empty();
         }
         return store.get("client:" + clientId)
                 .map(s -> new Client(clientId, string(s, "client_name"), strings(s.get("redirect_uris")), number(s, CREATED_AT)));
     }
 
-    private void touchClient(final String clientId, final boolean authorized) {
+    private void touchClient(final String clientId) {
         store.get("client:" + clientId).ifPresent(source -> {
             final Map<String, Object> updated = new LinkedHashMap<>(source);
             updated.put("last_used_at", clock.getAsLong());
-            if (authorized) {
-                updated.put("authorized", true);
-            }
+            updated.put("authorized", true);
             store.put("client:" + clientId, updated);
         });
     }
@@ -407,6 +429,7 @@ public class OAuthService {
             grant.put("roles", user.local().roles());
             grant.put("groups", user.local().groups());
         }
+        limitGrants(user);
         store.put("grant:" + grantId, grant);
 
         final String code = OAuthTokens.random("fmcp_ac_");
@@ -420,14 +443,36 @@ public class OAuthService {
         source.put("code_expires_at", now + CODE_TTL_MILLIS);
         source.put(EXPIRES_AT, grantExpiresAt);
         store.put("code:" + OAuthTokens.hash(code), source);
-        touchClient(clientId, true);
-        logger.info("[MCP] Granted access. user={}, userType={}, client_id={}", user.id(), user.type(), clientId);
+        logger.info("[MCP] Granted access. user={}, userType={}, client_id={}", LogUtil.sanitize(user.id()), user.type(), clientId);
+        audit("mcp_oauth_grant", grant, null);
 
         final Map<String, String> params = new LinkedHashMap<>();
         params.put("code", code);
         params.put("state", state);
         params.put("iss", config.issuer());
         return appendQuery(redirectUri, params);
+    }
+
+    /** Makes room for one more grant of the user by ending the oldest ones. */
+    private void limitGrants(final OAuthUser user) {
+        final Map<String, Object> own = Map.of(TYPE, "grant", "user_type", user.type(), "user_id", user.id());
+        final long excess = store.count(own) - MAX_GRANTS_PER_USER + 1;
+        if (excess > 0) {
+            store.find(own, (int) Math.min(excess, MAX_EVICTIONS))
+                    .forEach(g -> revokeGrant(string(g, GRANT_ID), "the user has too many grants"));
+        }
+    }
+
+    private void audit(final String action, final Map<String, Object> grant, final String reason) {
+        final Map<String, String> params = new LinkedHashMap<>();
+        params.put("user", String.valueOf(LogUtil.sanitize(string(grant, "user_id"))));
+        params.put("user_type", String.valueOf(string(grant, "user_type")));
+        params.put(CLIENT_ID, String.valueOf(string(grant, CLIENT_ID)));
+        params.put(GRANT_ID, String.valueOf(string(grant, GRANT_ID)));
+        if (reason != null) {
+            params.put("reason", String.valueOf(LogUtil.sanitize(reason)));
+        }
+        audit.accept(action, params);
     }
 
     /**
@@ -483,7 +528,7 @@ public class OAuthService {
         }
         final Map<String, Object> response =
                 "authorization_code".equals(grantType) ? exchangeCode(form, clientId, config) : refresh(form, clientId, config);
-        touchClient(clientId, false);
+        touchClient(clientId);
         return response;
     }
 
@@ -620,11 +665,16 @@ public class OAuthService {
     }
 
     private void revokeGrant(final String grantId, final String reason) {
-        if (grantId != null) {
-            logger.warn("[MCP] Revoked a grant: {}. grant={}", reason, grantId.substring(0, Math.min(16, grantId.length())));
-            store.delete("grant:" + grantId);
-            checkedGrants.remove(grantId);
+        if (grantId == null) {
+            return;
         }
+        store.get("grant:" + grantId).ifPresent(grant -> {
+            store.delete("grant:" + grantId);
+            logger.warn("[MCP] Revoked a grant: {}. user={}, userType={}, client_id={}, grant={}", LogUtil.sanitize(reason),
+                    LogUtil.sanitize(string(grant, "user_id")), string(grant, "user_type"), string(grant, CLIENT_ID), grantId);
+            audit("mcp_oauth_revoke", grant, reason);
+        });
+        checkedGrants.remove(grantId);
     }
 
     /**
@@ -681,7 +731,7 @@ public class OAuthService {
         final Map<String, Object> terms =
                 all ? Map.of(TYPE, "grant") : Map.of(TYPE, "grant", "user_type", user.type(), "user_id", user.id());
         final List<Grant> grants = new ArrayList<>();
-        store.find(terms, MAX_LISTED_GRANTS).stream().filter(s -> number(s, EXPIRES_AT) > now).forEach(s -> grants.add(toGrant(s)));
+        store.findNewest(terms, MAX_LISTED_GRANTS).stream().filter(s -> number(s, EXPIRES_AT) > now).forEach(s -> grants.add(toGrant(s)));
         return grants;
     }
 

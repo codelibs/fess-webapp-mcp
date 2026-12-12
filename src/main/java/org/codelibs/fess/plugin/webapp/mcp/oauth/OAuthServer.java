@@ -17,11 +17,13 @@ package org.codelibs.fess.plugin.webapp.mcp.oauth;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.codelibs.core.lang.StringUtil;
+import org.dbflute.optional.OptionalThing;
 import org.codelibs.core.timer.TimeoutManager;
 import org.codelibs.fess.app.service.UserService;
 import org.codelibs.fess.mylasta.action.FessUserBean;
@@ -49,7 +51,8 @@ public class OAuthServer {
     private static final int CLEANUP_INTERVAL_SECONDS = 600;
 
     private final OAuthService service = new OAuthService(new OpenSearchOAuthStore(), this::findLocalUser,
-            () -> ComponentUtil.getFessConfig().getPasswordChangedCheckIntervalAsInteger() * 1000L, System::currentTimeMillis);
+            () -> ComponentUtil.getFessConfig().getPasswordChangedCheckIntervalAsInteger() * 1000L, System::currentTimeMillis,
+            OAuthServer::audit);
 
     /**
      * Registers the component with the container's timer.
@@ -126,6 +129,15 @@ public class OAuthServer {
                 .getUserByName(name)
                 .map(user -> Optional.of(toLocalUser(user, user.getPasswordChangedAt())))
                 .orElse(Optional.empty());
+    }
+
+    /** Writes to the audit log. A failure there must not undo what already happened. */
+    private static void audit(final String action, final Map<String, String> params) {
+        try {
+            ComponentUtil.getActivityHelper().print(action, OptionalThing.empty(), params);
+        } catch (final Exception e) {
+            logger.warn("[MCP] Failed to write the audit log. action={}", action, e);
+        }
     }
 
     private void cleanup() {

@@ -17,8 +17,11 @@ package org.codelibs.fess.plugin.webapp.api.mcp;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -78,6 +81,9 @@ public class McpOAuthApiManager implements WebApiManager {
     private final RateLimiter registrationLimiter = new RateLimiter(10);
 
     private final RateLimiter tokenLimiter = new RateLimiter(60);
+
+    /** Per user: every authorization request of a logged-in user writes to the index. */
+    private final RateLimiter authorizeLimiter = new RateLimiter(30);
 
     /**
      * Creates the component.
@@ -151,7 +157,7 @@ public class McpOAuthApiManager implements WebApiManager {
         }
         final RateLimiter limiter = registration ? registrationLimiter : tokenLimiter;
         final String clientIp = getClientIp(request);
-        if (!limiter.tryAcquire(clientIp == null ? "unknown" : clientIp)) {
+        if (!limiter.tryAcquire(rateLimitKey(clientIp))) {
             response.setHeader("Retry-After", String.valueOf(limiter.getRetryAfterSeconds()));
             throw new OAuthException(TOO_MANY_REQUESTS, "temporarily_unavailable", "Too many requests.");
         }
@@ -167,6 +173,23 @@ public class McpOAuthApiManager implements WebApiManager {
         } else {
             getOAuthServer().getService().revoke(form);
             response.setStatus(HttpServletResponse.SC_OK);
+        }
+    }
+
+    /** An IPv6 user holds a whole /64, so the addresses in one share a limit. */
+    static String rateLimitKey(final String clientIp) {
+        if (clientIp == null) {
+            return "unknown";
+        }
+        if (clientIp.indexOf(':') < 0) {
+            return clientIp;
+        }
+        try {
+            // A name with a colon is never looked up: it is an address literal or an error.
+            final byte[] address = InetAddress.getByName(clientIp).getAddress();
+            return address.length == 16 ? HexFormat.of().formatHex(address, 0, 8) + "/64" : clientIp;
+        } catch (final UnknownHostException e) {
+            return clientIp;
         }
     }
 
@@ -268,7 +291,12 @@ public class McpOAuthApiManager implements WebApiManager {
         if (!canGrant(request, response, user, config)) {
             return;
         }
-        final String consentId = service.createConsent(authorization, toOAuthUser(user), request.getSession().getId());
+        final OAuthUser owner = toOAuthUser(user);
+        if (!authorizeLimiter.tryAcquire(owner.type() + ":" + owner.id())) {
+            response.setHeader("Retry-After", String.valueOf(authorizeLimiter.getRetryAfterSeconds()));
+            throw new OAuthException(TOO_MANY_REQUESTS, "temporarily_unavailable", "Too many requests.");
+        }
+        final String consentId = service.createConsent(authorization, owner, request.getSession().getId());
         page(response, HttpServletResponse.SC_OK, pages(request).consent(config.issuer() + PATH_PREFIX + "consent", consentId,
                 user.getUserId(), client, authorization.redirectUri()),
                 OAuthPages.contentSecurityPolicy(config.issuer(), authorization.redirectUri()));
