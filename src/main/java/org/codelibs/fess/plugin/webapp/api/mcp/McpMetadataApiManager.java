@@ -20,6 +20,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import org.apache.logging.log4j.LogManager;
@@ -31,6 +32,9 @@ import org.codelibs.fess.plugin.webapp.mcp.auth.CanonicalResourceUri;
 import org.codelibs.fess.plugin.webapp.mcp.auth.OAuthResourceServerAuthenticator;
 import org.codelibs.fess.plugin.webapp.mcp.auth.ProtectedResourceMetadata;
 import org.codelibs.fess.plugin.webapp.mcp.json.Json;
+import org.codelibs.fess.plugin.webapp.mcp.oauth.OAuthServer;
+import org.codelibs.fess.plugin.webapp.mcp.oauth.OAuthServerConfig;
+import org.codelibs.fess.plugin.webapp.mcp.oauth.OAuthService;
 import org.codelibs.fess.util.ComponentUtil;
 
 import jakarta.annotation.PostConstruct;
@@ -117,7 +121,20 @@ public class McpMetadataApiManager implements WebApiManager {
         // BaseApiManager#writeHeaders to inherit (see this class's own Javadoc for why it
         // implements WebApiManager directly).
         writeHeaders(response);
-        if (!McpApiManager.AUTH_MODE_OAUTH.equals(getAuthMode())) {
+        final String authMode = getAuthMode();
+        if (McpApiManager.AUTH_MODE_FESS_OAUTH.equals(authMode)) {
+            final Optional<OAuthServerConfig> config = getServerConfig();
+            if (config.isEmpty()) {
+                response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+                return;
+            }
+            write(response,
+                    Json.write(
+                            new ProtectedResourceMetadata(config.get().resource(), config.get().issuer(), Set.of(OAuthService.SCOPE_SEARCH))
+                                    .toMap()));
+            return;
+        }
+        if (!McpApiManager.AUTH_MODE_OAUTH.equals(authMode)) {
             // Not sendError(): see SendErrorProhibitedTest -- this endpoint is not recognised by
             // WebApiUtil#isApiRequestUri either, so a container sendError() would become a 302.
             response.setStatus(HttpServletResponse.SC_NOT_FOUND);
@@ -223,6 +240,15 @@ public class McpMetadataApiManager implements WebApiManager {
      *
      * @return {@code mcp.auth.mode}'s normalised value; {@link McpApiManager#AUTH_MODE_NONE} when
      *         unset
+     */
+    protected Optional<OAuthServerConfig> getServerConfig() {
+        return ComponentUtil.getComponent(OAuthServer.class).getConfig();
+    }
+
+    /**
+     * Returns the normalised {@code mcp.auth.mode}.
+     *
+     * @return the mode
      */
     protected String getAuthMode() {
         return McpApiManager.normalizeAuthMode(getSystemProperty("mcp.auth.mode", McpApiManager.AUTH_MODE_NONE));
