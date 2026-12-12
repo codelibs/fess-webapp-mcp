@@ -348,11 +348,13 @@ permissions drive role-based filtering of search results, exactly as they do in 
 | `none` (default) | none | Every caller is anonymous and gets Fess's configured guest roles. Kept as the default for backward compatibility. |
 | `fess_token` | `Authorization: Bearer <fess-access-token>` | Uses Fess's own access tokens, managed under **Administration > Access Token**. |
 | `oauth` | `Authorization: Bearer <JWT>` | RFC 6750 bearer JWT verified against an external authorization server, with RFC 9728 protected-resource metadata. See [OAuth 2.1 reference](#oauth-21-reference). |
+| `fess_oauth` | `Authorization: Bearer <token>` | OAuth with no external server: users sign in to Fess and approve the client. See [Built-in authorization server](#built-in-authorization-server). |
 
 **The default is unauthenticated.** The MCP transport specification says a server SHOULD authenticate every
 connection; this one does not out of the box, so that an existing Fess deployment keeps working after the
 plugin is installed. The endpoint logs a WARN whenever it resolves to unauthenticated behaviour. For any
-deployment reachable beyond a trusted network, set `mcp.auth.mode` to `fess_token` or `oauth`.
+deployment reachable beyond a trusted network, set `mcp.auth.mode` to `fess_token`, `oauth`, or `fess_oauth`. A
+value that is none of these or `none` makes `/mcp` answer 503.
 
 **`none` honours `login.required`.** When Fess requires a login to search (`login.required=true`, **Login
 Required** on the General settings page), the search pages send an anonymous visitor to the login page and
@@ -366,6 +368,56 @@ An `oauth` configuration that is missing a required key **falls back to `none` r
 which means the endpoint silently starts serving anonymous callers. That fallback is logged at ERROR naming
 the missing keys. Because Fess re-reads its properties on a live server, this can happen minutes after a
 configuration edit, without a restart — see [When the OAuth configuration is not usable](#when-the-oauth-configuration-is-not-usable).
+
+### Built-in authorization server
+
+With `mcp.auth.mode=fess_oauth`, Fess itself is the OAuth authorization server: an MCP client registers, opens a
+browser, the user signs in to Fess (password, LDAP, or the configured SSO) and approves, and the client then
+searches with that user's permissions. Two settings in `system.properties` turn it on:
+
+```
+mcp.auth.mode=fess_oauth
+mcp.oauth.server.issuer=https://fess.example.com
+```
+
+The issuer is the public base URL of Fess, including a context path. It must be `https`; `http` is accepted for
+`localhost`, `127.0.0.1`, and `[::1]` only. Without a usable issuer every request is answered with 503. Then add
+`https://fess.example.com/mcp` to the client; no client ID or secret is needed.
+
+- **Enable it only after every node of a cluster runs this version of the plugin.** An older node treats
+  `fess_oauth` as an unknown mode and serves `/mcp` anonymously.
+- **Behind a reverse proxy**, set `rate.limit.trusted.proxies`, or all users share one rate limit. Also set
+  `session.cookie.secure=true`.
+- **Under a context path** (issuer `https://host/fess`), clients look for the metadata at
+  `https://host/.well-known/oauth-authorization-server/fess`, which Fess cannot serve. Have the proxy forward it to
+  `/fess/.well-known/oauth-authorization-server`.
+- **Only clients that receive the redirect on the user's computer** (`http://127.0.0.1`, `http://[::1]`,
+  `http://localhost`) can register: command-line and desktop clients, not web-hosted connectors.
+
+**How long access lasts.** Access tokens live for 1 hour and are refreshed by the client. A grant ends after 7 days
+for a local user and 8 hours for any other user. A local user's grant also ends when the password, roles, or
+groups change or the user is deleted: refresh is refused at once, and `/mcp` follows within
+`password.changed.check.interval` seconds (60 by default), as web sessions do. **For LDAP and SSO users the permissions are those of the sign-in**: disabling
+the account or signing out at the identity provider takes effect only when the grant expires.
+
+Each user keeps at most 50 grants; approving another client ends the oldest one. Registrations that nobody has
+approved are limited to 1000, and the oldest are dropped. Grants and revocations are written to the audit log
+(`MCP_OAUTH_GRANT`, `MCP_OAUTH_REVOKE`).
+
+Users review and revoke their grants at `<issuer>/mcp-oauth/grants`; administrators see everyone's. Signing out of
+Fess, or switching `mcp.auth.mode` away and back, does not revoke them. The page lists the newest 1000.
+
+| Property | Default | Description |
+|----------|---------|-------------|
+| `mcp.oauth.server.issuer` | *(blank)* | Public base URL of Fess. Required for `fess_oauth`. `mcp.oauth.issuer` belongs to `oauth` mode. |
+| `mcp.oauth.server.access.token.ttl.seconds` | `3600` | Lifetime of an access token. |
+| `mcp.oauth.server.grant.ttl.seconds` | `604800` | Lifetime of a grant of a local user. |
+| `mcp.oauth.server.external.grant.ttl.seconds` | `28800` | Lifetime of a grant of an LDAP or SSO user. |
+
+Endpoints: `/.well-known/oauth-authorization-server` (also served as `openid-configuration`; no ID tokens are
+issued), `/mcp-oauth/register` (RFC 7591, public clients), `authorize` (PKCE S256 and `resource` required),
+`token`, and `revoke` (RFC 7009). Client ID Metadata Documents are not supported yet. Credentials are stored as
+SHA-256 hashes in the `fess_mcp_oauth` index (named after the prefix of `index.user.index`).
 
 ### The `get_index_stats` gate
 
@@ -456,7 +508,7 @@ Every key below is a **Fess system property**. Put it in `WEB-INF/conf/system.pr
 |----------|---------|-------------|
 | `mcp.enabled` | `true` | Enables the `/mcp` endpoint. When `false`, every request gets HTTP 503. |
 | `mcp.legacy.protocol.enabled` | `true` | Also serves clients that open with the `2025-11-25` / `2025-06-18` `initialize` handshake. See [Legacy clients](#legacy-clients). |
-| `mcp.auth.mode` | `none` | `none`, `fess_token`, or `oauth`. An unusable `oauth` configuration falls back to `none`. |
+| `mcp.auth.mode` | `none` | `none`, `fess_token`, `oauth`, or `fess_oauth` (see [Built-in authorization server](#built-in-authorization-server)). Any other value gets 503. An unusable `oauth` configuration falls back to `none`. |
 | `mcp.allowed.origins` | *(blank)* | Comma-separated allowlist of `Origin` values, as full `scheme://host[:port]`. Blank rejects every present `Origin`; an absent `Origin` is always allowed. A host containing an underscore cannot be expressed here, because `java.net.URI` does not accept one. |
 | `mcp.request.max.bytes` | `1048576` | Maximum request body size in bytes; larger bodies get HTTP 413. `0` or negative rejects every body; `2147483647` removes the bound. `Content-Length` is deliberately ignored — it is caller-supplied and absent for a chunked body. |
 | `mcp.rate.limit.per.minute` | `60` | Per-caller limit on `tools/call`, `completion/complete`, and `resources/read`, per fixed one-minute window. `0` or negative disables it. |
@@ -1163,8 +1215,8 @@ These are deliberate, reviewed choices, not oversights:
 1. **`mcp.auth.mode` defaults to `none`.** The Streamable HTTP transport's Security Considerations say a
    server SHOULD authenticate every connection. This one does not by default, so that an existing Fess
    deployment keeps working unmodified after the plugin is installed. The endpoint logs a WARN whenever it
-   resolves to unauthenticated behaviour — including an unrecognised `mcp.auth.mode` value or an unusable
-   `oauth` configuration — at startup and on any later transition.
+   resolves to unauthenticated behaviour — including an unusable `oauth` configuration — at startup and on any
+   later transition.
 2. **`search`, `suggest`, and `get_document` keep Markdown text blocks, not serialized JSON.** The
    specification SHOULDs that a tool result's `content` text block, when `structuredContent` is also present,
    carry the same information serialized as JSON. These three keep their pre-existing human-readable Markdown
