@@ -2,6 +2,15 @@
 
 Notes for operators and client authors moving to a newer version of the MCP WebApp plugin or of Fess.
 
+## Unknown `mcp.auth.mode` values are refused
+
+`/mcp` used to serve a caller anonymously when `mcp.auth.mode` was a value it did not know, such as `fess-token`.
+It now answers 503 and logs an ERROR naming the value. Check the setting before upgrading; blank and `none` still
+mean anonymous.
+
+In a cluster, switch to `mcp.auth.mode=fess_oauth` only after **every** node runs a version that supports it: an
+older node serves that value anonymously.
+
 ## Upgrading Fess
 
 **When upgrading Fess, upgrade this plugin before starting the new version.** A plugin JAR built for an older
