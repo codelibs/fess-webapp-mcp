@@ -58,9 +58,9 @@ public final class RedirectUris {
      * Tests a requested redirect URI against a registered one. Everything has to be equal except the port,
      * which a native client picks when it starts listening (RFC 8252 section 7.3).
      *
-     * @param registered the registered
-     * @param requested the requested
-     * @return the result
+     * @param registered a registered redirect URI
+     * @param requested the redirect URI of the request
+     * @return true when only the port differs, if anything
      */
     public static boolean matches(final String registered, final String requested) {
         final URI expected = parse(registered);

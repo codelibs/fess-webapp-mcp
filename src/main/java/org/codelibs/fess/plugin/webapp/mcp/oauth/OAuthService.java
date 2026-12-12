@@ -153,7 +153,7 @@ public class OAuthService {
      * Registers a public client (RFC 7591) and returns the registration response.
      *
      * @param metadata the client metadata
-     * @return the result
+     * @return the registration response
      */
     public Map<String, Object> register(final Map<String, Object> metadata) {
         final List<String> redirectUris = strings(metadata.get("redirect_uris"));
@@ -248,7 +248,7 @@ public class OAuthService {
     /**
      * Looks up a registered client.
      *
-     * @param clientId the clientId
+     * @param clientId the client id
      * @return the client, or empty
      */
     public Optional<Client> findClient(final String clientId) {

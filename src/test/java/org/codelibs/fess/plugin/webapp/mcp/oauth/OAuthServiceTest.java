@@ -27,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -416,6 +417,18 @@ public class OAuthServiceTest {
         final Map<String, Object> tokens = racing.token(codeForm(clientId, code), config);
         assertEquals("invalid_grant", errorOf(() -> racing.token(codeForm(clientId, code), config)));
         assertEquals("invalid_token", errorOf(() -> racing.authenticate((String) tokens.get("access_token"), config)));
+    }
+
+    /** An omitted method means "plain" (RFC 7636 4.3), so it has to be refused like an explicit one. */
+    @Test
+    public void testOnlyAnExplicitS256ChallengeIsAccepted() {
+        final String clientId = register();
+        final OAuthService.Client client = service.requireClient(authorizeParams(clientId));
+        final Map<String, String> params = new HashMap<>(authorizeParams(clientId));
+        params.remove("code_challenge_method");
+        assertEquals("invalid_request", errorOf(() -> service.parseAuthorization(client, params, config)));
+        params.put("code_challenge_method", "plain");
+        assertEquals("invalid_request", errorOf(() -> service.parseAuthorization(client, params, config)));
     }
 
 }
