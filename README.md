@@ -402,7 +402,7 @@ the account or signing out at the identity provider takes effect only when the g
 
 Each user keeps at most 50 grants; approving another client ends the oldest one. Registrations that nobody has
 approved are limited to 1000, and the oldest are dropped. Grants and revocations are written to the audit log
-(`mcp_oauth_grant`, `mcp_oauth_revoke`).
+(`MCP_OAUTH_GRANT`, `MCP_OAUTH_REVOKE`).
 
 Users review and revoke their grants at `<issuer>/mcp-oauth/grants`; administrators see everyone's. Signing out of
 Fess, or switching `mcp.auth.mode` away and back, does not revoke them. The page lists the newest 1000.
