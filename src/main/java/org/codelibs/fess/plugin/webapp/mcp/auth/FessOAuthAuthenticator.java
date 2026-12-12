@@ -42,6 +42,8 @@ public class FessOAuthAuthenticator implements McpAuthenticator {
     private final Supplier<OAuthServer> server;
 
     /**
+     * Creates the authenticator.
+     *
      * @param server supplies the authorization server; called only when a request is authenticated
      */
     public FessOAuthAuthenticator(final Supplier<OAuthServer> server) {

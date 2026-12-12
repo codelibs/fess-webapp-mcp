@@ -387,4 +387,35 @@ public class OAuthServiceTest {
         assertFalse(service.findClient(used).isPresent());
         assertTrue(store.docs.isEmpty(), store.docs.keySet().toString());
     }
+
+    @Test
+    public void testAReplayByAnotherClientStillRevokesTheGrant() {
+        final String clientId = register();
+        final String other = register();
+        final Map<String, Object> first = tokens(clientId, local);
+        final Map<String, Object> second = service.token(refreshForm(clientId, first.get("refresh_token")), config);
+        assertEquals("invalid_grant", errorOf(() -> service.token(refreshForm(other, first.get("refresh_token")), config)));
+        assertUnusable(second.get("access_token"));
+    }
+
+    /** Two nodes that both read "not used yet": only the atomic create decides. */
+    @Test
+    public void testARacingSecondUseIsRefusedByTheAtomicConsume() {
+        final InMemoryOAuthStore stale = new InMemoryOAuthStore() {
+            @Override
+            public Optional<Map<String, Object>> get(final String id) {
+                return id.startsWith("used:") ? Optional.empty() : super.get(id);
+            }
+        };
+        final OAuthService racing = new OAuthService(stale, name -> Optional.ofNullable(stored), () -> 0L, () -> now);
+        final String clientId = (String) racing.register(Map.of("redirect_uris", List.of("http://127.0.0.1/cb"))).get("client_id");
+        final OAuthService.Client client = racing.requireClient(authorizeParams(clientId));
+        final String consentId = racing.createConsent(racing.parseAuthorization(client, authorizeParams(clientId), config), local, "sid");
+        final String code = query(racing.decide(consentId, true, local, "sid", config)).get("code");
+        assertEquals("invalid_request", errorOf(() -> racing.decide(consentId, true, local, "sid", config)));
+        final Map<String, Object> tokens = racing.token(codeForm(clientId, code), config);
+        assertEquals("invalid_grant", errorOf(() -> racing.token(codeForm(clientId, code), config)));
+        assertEquals("invalid_token", errorOf(() -> racing.authenticate((String) tokens.get("access_token"), config)));
+    }
+
 }

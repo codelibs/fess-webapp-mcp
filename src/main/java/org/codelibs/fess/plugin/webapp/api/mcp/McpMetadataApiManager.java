@@ -245,6 +245,11 @@ public class McpMetadataApiManager implements WebApiManager {
         return ComponentUtil.getComponent(OAuthServer.class).getConfig();
     }
 
+    /**
+     * Returns the normalised {@code mcp.auth.mode}.
+     *
+     * @return the mode
+     */
     protected String getAuthMode() {
         return McpApiManager.normalizeAuthMode(getSystemProperty("mcp.auth.mode", McpApiManager.AUTH_MODE_NONE));
     }

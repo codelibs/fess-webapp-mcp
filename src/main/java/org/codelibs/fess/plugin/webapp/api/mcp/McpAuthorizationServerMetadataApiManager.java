@@ -50,6 +50,16 @@ public class McpAuthorizationServerMetadataApiManager implements WebApiManager {
 
     static final String OPENID_PATH = "/.well-known/openid-configuration";
 
+    /**
+     * Creates the component.
+     */
+    public McpAuthorizationServerMetadataApiManager() {
+        // no state to set up
+    }
+
+    /**
+     * Registers the component with the container's timer.
+     */
     @PostConstruct
     public void register() {
         if (logger.isInfoEnabled()) {
@@ -103,15 +113,30 @@ public class McpAuthorizationServerMetadataApiManager implements WebApiManager {
         return body;
     }
 
+    /**
+     * Tests whether {@code mcp.auth.mode} selects the built-in authorization server.
+     *
+     * @return true when it does
+     */
     protected boolean isActive() {
         return OAuthServer.AUTH_MODE.equals(McpApiManager
                 .normalizeAuthMode(ComponentUtil.getFessConfig().getSystemProperty("mcp.auth.mode", McpApiManager.AUTH_MODE_NONE)));
     }
 
+    /**
+     * Returns the settings of the built-in authorization server.
+     *
+     * @return the settings, or empty
+     */
     protected Optional<OAuthServerConfig> getServerConfig() {
         return ComponentUtil.getComponent(OAuthServer.class).getConfig();
     }
 
+    /**
+     * Writes the configured API response headers.
+     *
+     * @param response the response
+     */
     protected void writeHeaders(final HttpServletResponse response) {
         McpApiManager.applyApiJsonResponseHeaders(response, ComponentUtil.getFessConfig().getApiJsonResponseHeaderList());
     }

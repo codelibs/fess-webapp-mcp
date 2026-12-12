@@ -20,24 +20,49 @@ public class OAuthException extends RuntimeException {
 
     private static final long serialVersionUID = 1L;
 
+    /** The HTTP status. */
     private final int status;
 
+    /** The registered error code. */
     private final String error;
 
+    /**
+     * Creates an error.
+     *
+     * @param status the HTTP status
+     * @param error the registered error code
+     * @param description a description safe to show a client
+     */
     public OAuthException(final int status, final String error, final String description) {
         super(description, null, false, false);
         this.status = status;
         this.error = error;
     }
 
+    /**
+     * Creates an error.
+     *
+     * @param error the registered error code
+     * @param description a description safe to show a client
+     */
     public OAuthException(final String error, final String description) {
         this(400, error, description);
     }
 
+    /**
+     * Returns the HTTP status.
+     *
+     * @return the status
+     */
     public int getStatus() {
         return status;
     }
 
+    /**
+     * Returns the registered error code.
+     *
+     * @return the code
+     */
     public String getError() {
         return error;
     }

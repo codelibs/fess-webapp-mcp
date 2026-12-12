@@ -29,6 +29,11 @@ public record OAuthUser(String type, String id, List<String> permissions, LocalU
 
     public static final String TYPE_LOCAL = "local";
 
+    /**
+     * Tests whether this is a user of the user index.
+     *
+     * @return true for a local user
+     */
     public boolean isLocal() {
         return TYPE_LOCAL.equals(type);
     }

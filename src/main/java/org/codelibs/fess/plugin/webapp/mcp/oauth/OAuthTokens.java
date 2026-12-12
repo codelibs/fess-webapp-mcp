@@ -38,6 +38,9 @@ public final class OAuthTokens {
 
     /**
      * Returns {@code prefix} followed by 256 random bits in base64url.
+     *
+     * @param prefix the prefix that marks the kind of credential
+     * @return the credential
      */
     public static String random(final String prefix) {
         final byte[] bytes = new byte[32];
@@ -47,17 +50,30 @@ public final class OAuthTokens {
 
     /**
      * Returns the hex SHA-256 of a credential, the only form in which one is stored.
+     *
+     * @param value the value to test
+     * @return the hash
      */
     public static String hash(final String value) {
         return HexFormat.of().formatHex(sha256(value));
     }
 
+    /**
+     * Tests the shape of an S256 {@code code_challenge}.
+     *
+     * @param challenge the {@code code_challenge}
+     * @return true for 43 base64url characters
+     */
     public static boolean isValidChallenge(final String challenge) {
         return challenge != null && CHALLENGE.matcher(challenge).matches();
     }
 
     /**
      * Tests an RFC 7636 {@code code_verifier} against the S256 challenge it must produce.
+     *
+     * @param verifier the {@code code_verifier}
+     * @param challenge the {@code code_challenge}
+     * @return true when they match
      */
     public static boolean verifyPkce(final String verifier, final String challenge) {
         if (verifier == null || challenge == null || !VERIFIER.matcher(verifier).matches()) {

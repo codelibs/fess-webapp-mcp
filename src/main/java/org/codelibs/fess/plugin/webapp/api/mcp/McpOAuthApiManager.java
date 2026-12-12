@@ -79,6 +79,16 @@ public class McpOAuthApiManager implements WebApiManager {
 
     private final RateLimiter tokenLimiter = new RateLimiter(60);
 
+    /**
+     * Creates the component.
+     */
+    public McpOAuthApiManager() {
+        // no state to set up
+    }
+
+    /**
+     * Registers the component with the container's timer.
+     */
     @PostConstruct
     public void register() {
         if (logger.isInfoEnabled()) {
@@ -430,51 +440,116 @@ public class McpOAuthApiManager implements WebApiManager {
 
     // ----- seams
 
+    /**
+     * Reads the request body.
+     *
+     * @param request the HTTP request
+     * @param length the maximum number of bytes
+     * @return up to {@code length} bytes
+     * @throws IOException if the body cannot be read
+     */
     protected byte[] readBody(final HttpServletRequest request, final int length) throws IOException {
         return request.getInputStream().readNBytes(length);
     }
 
+    /**
+     * Tests whether {@code mcp.auth.mode} selects the built-in authorization server.
+     *
+     * @return true when it does
+     */
     protected boolean isActive() {
         return OAuthServer.AUTH_MODE.equals(McpApiManager
                 .normalizeAuthMode(ComponentUtil.getFessConfig().getSystemProperty("mcp.auth.mode", McpApiManager.AUTH_MODE_NONE)));
     }
 
+    /**
+     * Tests {@code mcp.enabled}.
+     *
+     * @return true when the endpoint is enabled
+     */
     protected boolean isEnabled() {
         return ComponentUtil.getFessConfig().getSystemPropertyAsBoolean("mcp.enabled", true);
     }
 
+    /**
+     * Returns the built-in authorization server component.
+     *
+     * @return the component
+     */
     protected OAuthServer getOAuthServer() {
         return ComponentUtil.getComponent(OAuthServer.class);
     }
 
+    /**
+     * Returns the logged-in user, ending a session Fess would end.
+     *
+     * @return the user, or null
+     */
     protected FessUserBean getLoginUser() {
         return ComponentUtil.getFessLoginAssist().getSavedUserBean().orElse(null);
     }
 
+    /**
+     * Describes the logged-in user as the owner of a grant. A local user carries the fields of the document the session's permissions came from, so a later difference from the stored document ends the grant.
+     *
+     * @param user the logged-in user
+     * @return the user
+     */
     protected OAuthUser toOAuthUser(final FessUserBean user) {
         return OAuthServer.toOAuthUser(user);
     }
 
+    /**
+     * Tests whether the user may see every grant.
+     *
+     * @param user the logged-in user
+     * @return true for an administrator
+     */
     protected boolean isAdmin(final FessUserBean user) {
         return user.hasRoles(ComponentUtil.getFessConfig().getAuthenticationAdminRolesAsArray());
     }
 
+    /**
+     * Saves this request, so that a login returns to it.
+     */
     protected void saveLoginRedirect() {
         ComponentUtil.getFessLoginAssist().saveRequestedLoginRedirectInfo();
     }
 
+    /**
+     * Returns the address the rate limit is counted for.
+     *
+     * @param request the HTTP request
+     * @return the address
+     */
     protected String getClientIp(final HttpServletRequest request) {
         return ComponentUtil.getRateLimitHelper().getClientIp(request);
     }
 
+    /**
+     * Returns the current time.
+     *
+     * @return epoch milliseconds
+     */
     protected long currentTimeMillis() {
         return System.currentTimeMillis();
     }
 
+    /**
+     * Returns the pages in the language of the request.
+     *
+     * @param request the HTTP request
+     * @return the pages
+     */
     protected OAuthPages pages(final HttpServletRequest request) {
         return new OAuthPages(request.getLocale());
     }
 
+    /**
+     * Writes the configured API response headers.
+     *
+     * @param response the response
+     */
     protected void writeApiHeaders(final HttpServletResponse response) {
         final List<Pair<String, String>> headers = ComponentUtil.getFessConfig().getApiJsonResponseHeaderList();
         McpApiManager.applyApiJsonResponseHeaders(response, headers);

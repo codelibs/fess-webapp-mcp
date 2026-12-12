@@ -34,6 +34,9 @@ public record OAuthServerConfig(String issuer, long accessTokenTtl, long grantTt
     /**
      * Returns the issuer without a trailing slash, or empty when it cannot be used: it has to be an
      * {@code https} URL ({@code http} only on a loopback host) without user info, query or fragment.
+     *
+     * @param value the value to test
+     * @return the issuer, or empty
      */
     public static Optional<String> normalizeIssuer(final String value) {
         if (value == null) {
@@ -57,12 +60,20 @@ public record OAuthServerConfig(String issuer, long accessTokenTtl, long grantTt
         }
     }
 
-    /** The protected resource the issued tokens are for. */
+    /**
+     * The protected resource the issued tokens are for.
+     *
+     * @return the resource URI
+     */
     public String resource() {
         return issuer + "/mcp";
     }
 
-    /** The origin of the issuer, as a browser would send it in {@code Origin}. */
+    /**
+     * The origin of the issuer, as a browser would send it in {@code Origin}.
+     *
+     * @return the origin
+     */
     public String origin() {
         return originOf(issuer);
     }
@@ -70,6 +81,9 @@ public record OAuthServerConfig(String issuer, long accessTokenTtl, long grantTt
     /**
      * Returns {@code scheme://host[:port]} in lower case without a default port, or an empty string when
      * {@code value} is not an absolute URL with a host.
+     *
+     * @param value the value to test
+     * @return the origin, or an empty string
      */
     public static String originOf(final String value) {
         try {
@@ -86,7 +100,12 @@ public record OAuthServerConfig(String issuer, long accessTokenTtl, long grantTt
         }
     }
 
-    /** Tests a {@code resource} parameter; only the case of the scheme and the host is ignored. */
+    /**
+     * Tests a {@code resource} parameter; only the case of the scheme and the host is ignored.
+     *
+     * @param value the value to test
+     * @return true when it names this resource
+     */
     public boolean isResource(final String value) {
         if (value == null) {
             return false;

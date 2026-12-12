@@ -46,6 +46,13 @@ public class OpenSearchOAuthStore implements OAuthStore {
 
     private volatile boolean indexReady;
 
+    /**
+     * Creates the store.
+     */
+    public OpenSearchOAuthStore() {
+        // no state to set up
+    }
+
     @Override
     public boolean create(final String id, final Map<String, Object> source) {
         try {

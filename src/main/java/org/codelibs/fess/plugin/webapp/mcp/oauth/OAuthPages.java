@@ -44,6 +44,11 @@ public class OAuthPages {
 
     private final String language;
 
+    /**
+     * Creates the pages in the language closest to the locale.
+     *
+     * @param locale the language of the page
+     */
     public OAuthPages(final Locale locale) {
         messages = ResourceBundle.getBundle("mcp_oauth_messages", locale == null ? Locale.ROOT : locale, OAuthPages.class.getClassLoader(),
                 ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES));
@@ -53,6 +58,10 @@ public class OAuthPages {
     /**
      * Returns the {@code Content-Security-Policy} of a page whose form may end in a redirect to
      * {@code redirectUri}, or of a page without such a redirect when it is null.
+     *
+     * @param issuer the public base URL of Fess
+     * @param redirectUri the redirect URI of the request, or null
+     * @return the header value
      */
     public static String contentSecurityPolicy(final String issuer, final String redirectUri) {
         final StringBuilder formAction = new StringBuilder("'self' ").append(OAuthServerConfig.originOf(issuer));
@@ -65,6 +74,16 @@ public class OAuthPages {
                 + formAction;
     }
 
+    /**
+     * Renders the consent page.
+     *
+     * @param action the URL the form posts to
+     * @param consentId the id the consent page posted
+     * @param userId the logged-in user name
+     * @param client the client of the request
+     * @param redirectUri the redirect URI of the request, or null
+     * @return the HTML
+     */
     public String consent(final String action, final String consentId, final String userId, final OAuthService.Client client,
             final String redirectUri) {
         final URI redirect = URI.create(redirectUri);
@@ -90,7 +109,14 @@ public class OAuthPages {
         return page("consent.title", body.toString());
     }
 
-    /** A page that shows a message of the bundle, or the text itself when it is not a key, and a link. */
+    /**
+     * A page that shows a message of the bundle, or the text itself when it is not a key, and a link.
+     *
+     * @param message a key of the message bundle, or the text to show
+     * @param linkUrl the link to offer, or null
+     * @param linkMessage the key of the link text
+     * @return the HTML
+     */
     public String error(final String message, final String linkUrl, final String linkMessage) {
         final StringBuilder body =
                 new StringBuilder("<p>").append(escape(messages.containsKey(message) ? text(message) : message)).append("</p>");
@@ -100,6 +126,14 @@ public class OAuthPages {
         return page("error.title", body.toString());
     }
 
+    /**
+     * Renders the list of grants with their revoke buttons.
+     *
+     * @param action the URL the form posts to
+     * @param csrfToken the token the form posts back
+     * @param grants the grants to list
+     * @return the HTML
+     */
     public String grants(final String action, final String csrfToken, final List<OAuthService.Grant> grants) {
         final StringBuilder body = new StringBuilder("<p>").append(escape(text("grants.note"))).append("</p>");
         if (grants.isEmpty()) {

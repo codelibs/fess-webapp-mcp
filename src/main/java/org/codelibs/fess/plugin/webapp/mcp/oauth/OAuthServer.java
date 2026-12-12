@@ -43,6 +43,7 @@ public class OAuthServer {
     /** The {@code mcp.auth.mode} value that turns the built-in authorization server on. */
     public static final String AUTH_MODE = "fess_oauth";
 
+    /** The system property that holds the issuer. */
     public static final String ISSUER_PROPERTY = "mcp.oauth.server.issuer";
 
     private static final int CLEANUP_INTERVAL_SECONDS = 600;
@@ -50,16 +51,38 @@ public class OAuthServer {
     private final OAuthService service = new OAuthService(new OpenSearchOAuthStore(), this::findLocalUser,
             () -> ComponentUtil.getFessConfig().getPasswordChangedCheckIntervalAsInteger() * 1000L, System::currentTimeMillis);
 
+    /**
+     * Registers the component with the container's timer.
+     */
+    /**
+     * Creates the component.
+     */
+    public OAuthServer() {
+        // no state to set up
+    }
+
+    /**
+     * Registers the component with the container's timer.
+     */
     @PostConstruct
     public void register() {
         TimeoutManager.getInstance().addTimeoutTarget(this::cleanup, CLEANUP_INTERVAL_SECONDS, true);
     }
 
+    /**
+     * Returns the authorization server.
+     *
+     * @return the service
+     */
     public OAuthService getService() {
         return service;
     }
 
-    /** Returns the settings, or empty when the issuer is missing or unusable. */
+    /**
+     * Returns the settings, or empty when the issuer is missing or unusable.
+     *
+     * @return the settings, or empty when the issuer is missing or unusable
+     */
     public Optional<OAuthServerConfig> getConfig() {
         final FessConfig fessConfig = ComponentUtil.getFessConfig();
         return OAuthServerConfig.normalizeIssuer(fessConfig.getSystemProperty(ISSUER_PROPERTY, StringUtil.EMPTY))
@@ -76,6 +99,9 @@ public class OAuthServer {
     /**
      * Describes the logged-in user as the owner of a grant. A local user carries the fields of the document
      * the session's permissions came from, so a later difference from the stored document ends the grant.
+     *
+     * @param userBean the logged-in user
+     * @return the user
      */
     public static OAuthUser toOAuthUser(final FessUserBean userBean) {
         final List<String> permissions = Arrays.asList(userBean.getPermissions());

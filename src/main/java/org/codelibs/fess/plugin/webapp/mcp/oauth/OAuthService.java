@@ -41,10 +41,13 @@ public class OAuthService {
 
     private static final Logger logger = LogManager.getLogger(OAuthService.class);
 
+    /** The scope that allows searching. */
     public static final String SCOPE_SEARCH = "fess:search";
 
+    /** The scope a client asks for to get refresh tokens. */
     public static final String SCOPE_OFFLINE = "offline_access";
 
+    /** The prefix of an access token. */
     public static final String ACCESS_TOKEN_PREFIX = "fmcp_at_";
 
     static final long CODE_TTL_MILLIS = 60_000L;
@@ -88,6 +91,14 @@ public class OAuthService {
     /** When a local grant was last compared with its user document. */
     private final Map<String, Long> checkedGrants = new ConcurrentHashMap<>();
 
+    /**
+     * Creates the service.
+     *
+     * @param store where credentials are kept
+     * @param localUsers looks up the stored document of a local user
+     * @param localCheckIntervalMillis how long a comparison with that document is trusted
+     * @param clock the current time in milliseconds
+     */
     public OAuthService(final OAuthStore store, final Function<String, Optional<OAuthUser.LocalUser>> localUsers,
             final LongSupplier localCheckIntervalMillis, final LongSupplier clock) {
         this.store = store;
@@ -140,6 +151,9 @@ public class OAuthService {
 
     /**
      * Registers a public client (RFC 7591) and returns the registration response.
+     *
+     * @param metadata the client metadata
+     * @return the result
      */
     public Map<String, Object> register(final Map<String, Object> metadata) {
         final List<String> redirectUris = strings(metadata.get("redirect_uris"));
@@ -231,6 +245,12 @@ public class OAuthService {
         return buf.toString().trim();
     }
 
+    /**
+     * Looks up a registered client.
+     *
+     * @param clientId the clientId
+     * @return the client, or empty
+     */
     public Optional<Client> findClient(final String clientId) {
         if (clientId == null || clientId.isEmpty()) {
             return Optional.empty();
@@ -255,6 +275,9 @@ public class OAuthService {
     /**
      * Returns the client of an authorization request. A failure here must be shown to the user and never
      * be redirected, because the redirect URI is not yet trusted.
+     *
+     * @param params the request parameters
+     * @return the client
      */
     public Client requireClient(final Map<String, String> params) {
         final Client client = findClient(params.get(CLIENT_ID))
@@ -268,6 +291,11 @@ public class OAuthService {
 
     /**
      * Validates the rest of an authorization request. A failure here is redirected to the client.
+     *
+     * @param client the client of the request
+     * @param params the request parameters
+     * @param config the server settings
+     * @return the validated request
      */
     public AuthorizationRequest parseAuthorization(final Client client, final Map<String, String> params, final OAuthServerConfig config) {
         final String state = params.get("state");
@@ -292,6 +320,11 @@ public class OAuthService {
     /**
      * Keeps a validated request until the user answers the consent page, and returns the random id that the
      * page posts back. The id also serves as the CSRF token.
+     *
+     * @param request the validated authorization request
+     * @param user the logged-in user
+     * @param sessionId the id of the browser session
+     * @return the random consent id
      */
     public String createConsent(final AuthorizationRequest request, final OAuthUser user, final String sessionId) {
         final long now = clock.getAsLong();
@@ -319,6 +352,13 @@ public class OAuthService {
 
     /**
      * Applies the answer to a consent page and returns the URL to send the browser to.
+     *
+     * @param consentId the id the consent page posted
+     * @param allow whether the user allowed the access
+     * @param user the logged-in user
+     * @param sessionId the id of the browser session
+     * @param config the server settings
+     * @return the URL to send the browser to
      */
     public String decide(final String consentId, final boolean allow, final OAuthUser user, final String sessionId,
             final OAuthServerConfig config) {
@@ -390,7 +430,15 @@ public class OAuthService {
         return appendQuery(redirectUri, params);
     }
 
-    /** Returns the redirect that reports an authorization error to the client. */
+    /**
+     * Returns the redirect that reports an authorization error to the client.
+     *
+     * @param redirectUri the redirect URI of the request, or null
+     * @param state the client state, or null
+     * @param e the error to report
+     * @param config the server settings
+     * @return the URL
+     */
     public String errorRedirect(final String redirectUri, final String state, final OAuthException e, final OAuthServerConfig config) {
         final Map<String, String> params = new LinkedHashMap<>();
         params.put("error", e.getError());
@@ -419,6 +467,10 @@ public class OAuthService {
 
     /**
      * Handles a token request and returns the token response.
+     *
+     * @param form the form parameters
+     * @param config the server settings
+     * @return the token response
      */
     public Map<String, Object> token(final Map<String, String> form, final OAuthServerConfig config) {
         final String grantType = form.get("grant_type");
@@ -545,6 +597,8 @@ public class OAuthService {
     /**
      * Revokes a token (RFC 7009): a refresh token ends the whole grant, an access token only itself.
      * A token that is unknown or belongs to another client is ignored.
+     *
+     * @param form the form parameters
      */
     public void revoke(final Map<String, String> form) {
         final String clientId = form.get(CLIENT_ID);
@@ -576,7 +630,9 @@ public class OAuthService {
     /**
      * Returns the grant behind an access token.
      *
-     * @throws OAuthException 401 {@code invalid_token} when the token cannot be used
+     * @param accessToken the bearer token
+     * @param config the server settings
+     * @return the grant
      */
     public Grant authenticate(final String accessToken, final OAuthServerConfig config) {
         final OAuthException invalid = new OAuthException(401, "invalid_token", "The access token is invalid or expired.");
@@ -613,7 +669,13 @@ public class OAuthService {
         return localUsers.apply(string(grant, "user_id")).map(granted::equals).orElse(false);
     }
 
-    /** Returns the live grants of a user, or of everyone when {@code all} is true. */
+    /**
+     * Returns the live grants of a user, or of everyone when {@code all} is true.
+     *
+     * @param user the logged-in user
+     * @param all true to include the grants of every user
+     * @return the grants
+     */
     public List<Grant> listGrants(final OAuthUser user, final boolean all) {
         final long now = clock.getAsLong();
         final Map<String, Object> terms =
@@ -623,7 +685,13 @@ public class OAuthService {
         return grants;
     }
 
-    /** Revokes a grant of the user, or anyone's when {@code all} is true. */
+    /**
+     * Revokes a grant of the user, or anyone's when {@code all} is true.
+     *
+     * @param grantId the grant id
+     * @param user the logged-in user
+     * @param all true to include the grants of every user
+     */
     public void revokeGrant(final String grantId, final OAuthUser user, final boolean all) {
         if (grantId == null) {
             return;

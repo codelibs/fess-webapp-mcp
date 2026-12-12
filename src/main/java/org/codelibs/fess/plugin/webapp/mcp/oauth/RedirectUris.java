@@ -34,10 +34,22 @@ public final class RedirectUris {
         // static utility only
     }
 
+    /**
+     * Tests whether a URI host names this computer.
+     *
+     * @param host the host as {@link java.net.URI#getHost()} returns it
+     * @return true for {@code 127.0.0.1}, {@code [::1]} and {@code localhost}
+     */
     public static boolean isLoopbackHost(final String host) {
         return host != null && LOOPBACK_HOSTS.contains(host);
     }
 
+    /**
+     * Tests whether a redirect URI may be registered or requested.
+     *
+     * @param value the redirect URI
+     * @return true for an {@code http} URI on a loopback host
+     */
     public static boolean isAllowed(final String value) {
         return parse(value) != null;
     }
@@ -45,6 +57,10 @@ public final class RedirectUris {
     /**
      * Tests a requested redirect URI against a registered one. Everything has to be equal except the port,
      * which a native client picks when it starts listening (RFC 8252 section 7.3).
+     *
+     * @param registered the registered
+     * @param requested the requested
+     * @return the result
      */
     public static boolean matches(final String registered, final String requested) {
         final URI expected = parse(registered);

@@ -25,22 +25,58 @@ public interface OAuthStore {
     /**
      * Writes a document only if none has the id yet; atomic across nodes.
      *
+     * @param id the document id
+     * @param source the document
      * @return false if a document with the id exists
      */
     boolean create(String id, Map<String, Object> source);
 
-    /** Writes a document, replacing any with the same id. */
+    /**
+     * Writes a document, replacing any with the same id.
+     *
+     * @param id the document id
+     * @param source the document
+     */
     void put(String id, Map<String, Object> source);
 
+    /**
+     * Reads a document.
+     *
+     * @param id the document id
+     * @return the document, or empty
+     */
     Optional<Map<String, Object>> get(String id);
 
+    /**
+     * Deletes a document.
+     *
+     * @param id the document id
+     */
     void delete(String id);
 
-    /** Returns the documents whose fields equal all of {@code terms}, oldest first. */
+    /**
+     * Returns the documents whose fields equal all of {@code terms}, oldest first.
+     *
+     * @param terms field values that must all match
+     * @param size the maximum number of documents
+     * @return the documents
+     */
     List<Map<String, Object>> find(Map<String, Object> terms, int size);
 
+    /**
+     * Counts the matching documents.
+     *
+     * @param terms field values that must all match
+     * @return the number
+     */
     long count(Map<String, Object> terms);
 
-    /** Deletes the documents that match {@code terms} and whose {@code field} is less than {@code value}. */
+    /**
+     * Deletes the documents that match {@code terms} and whose {@code field} is less than {@code value}.
+     *
+     * @param terms field values that must all match
+     * @param field a numeric field
+     * @param value the value to test
+     */
     void deleteOlder(Map<String, Object> terms, String field, long value);
 }

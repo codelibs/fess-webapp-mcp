@@ -375,7 +375,11 @@ public class McpApiManager extends BaseApiManager {
         return AuthState.UNKNOWN;
     }
 
-    /** Returns the built-in authorization server component. */
+    /**
+     * Returns the built-in authorization server component.
+     *
+     * @return the component
+     */
     protected OAuthServer getOAuthServer() {
         return ComponentUtil.getComponent(OAuthServer.class);
     }
@@ -452,10 +456,9 @@ public class McpApiManager extends BaseApiManager {
                     OAuthServer.ISSUER_PROPERTY);
         } else if (!state.isAuthenticated()) {
             if (logger.isWarnEnabled()) {
-                logger.warn(
-                        "[MCP] mcp.auth.mode={} - every /mcp caller is treated as anonymous{}. "
-                                + "Set mcp.auth.mode=fess_token, or mcp.auth.mode=oauth with mcp.oauth.issuer, "
-                                + "mcp.oauth.audience, and mcp.oauth.jwks.uri all set, to require a credential.",
+                logger.warn("[MCP] mcp.auth.mode={} - every /mcp caller is treated as anonymous{}. "
+                        + "Set mcp.auth.mode=fess_token, or mcp.auth.mode=oauth with mcp.oauth.issuer, "
+                        + "mcp.oauth.audience, and mcp.oauth.jwks.uri all set, or mcp.auth.mode=fess_oauth, to require a credential.",
                         authMode, previous == null ? StringUtil.EMPTY : " as of now (it was " + previous + " until this request)");
             }
         } else if (previous != null && logger.isInfoEnabled()) {
@@ -998,7 +1001,7 @@ public class McpApiManager extends BaseApiManager {
             // this mode does not publish.
             throw new McpError(HttpServletResponse.SC_FORBIDDEN, ErrorCode.InvalidRequest,
                     "This Fess server requires a login to search (login.required=true), and the MCP endpoint does not "
-                            + "authenticate callers (mcp.auth.mode=none). Set mcp.auth.mode to fess_token or oauth.");
+                            + "authenticate callers (mcp.auth.mode=none). Set mcp.auth.mode to fess_token, oauth or fess_oauth.");
         }
         final McpPrincipal principal = authenticator.authenticate(request, response);
         if (authenticator.ownsRoleResolution()) {
