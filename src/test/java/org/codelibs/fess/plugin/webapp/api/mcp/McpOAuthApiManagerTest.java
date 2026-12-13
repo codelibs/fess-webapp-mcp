@@ -410,4 +410,9 @@ public class McpOAuthApiManagerTest {
         assertEquals(429, send(authorizeRequest(Map.of("client_id", clientId))).getStatus());
     }
 
+    @Test
+    public void testAHeldSessionReachesThePagesThatExplainThePasswordChange() {
+        assertTrue(manager.isPasswordChangeRequirementHandled());
+    }
+
 }
