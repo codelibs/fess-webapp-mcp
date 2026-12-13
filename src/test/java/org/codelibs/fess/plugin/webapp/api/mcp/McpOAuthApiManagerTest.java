@@ -415,4 +415,26 @@ public class McpOAuthApiManagerTest {
         assertTrue(manager.isPasswordChangeRequirementHandled());
     }
 
+    @Test
+    public void testAHeldSessionCanNeitherSeeNorRevokeGrants() {
+        manager.loginUser = user(FessUser.PermissionState.RESOLVED);
+        manager.loginUser.setPasswordChangeRequired(true);
+        assertEquals(403, send(McpHttpTestSupport.newRequest("GET", "/mcp-oauth/grants")).getStatus());
+        final MockletHttpServletRequestImpl revoke = formRequest("/mcp-oauth/grants", Map.of("grant_id", "x", "csrf_token", "expected"));
+        revoke.getSession().setAttribute("mcp.oauth.csrf", "expected");
+        assertEquals(403, send(revoke).getStatus());
+    }
+
+    @Test
+    public void testAHeldSessionCanNotGiveConsent() {
+        manager.loginUser = user(FessUser.PermissionState.RESOLVED);
+        manager.loginUser.setPasswordChangeRequired(true);
+        final MockletHttpServletRequestImpl consent = formRequest("/mcp-oauth/consent", Map.of("consent_id", "x", "decision", "allow"));
+        consent.addHeader("Origin", "https://fess.example.com");
+        consent.getSession();
+        final MockletHttpServletResponseImpl response = send(consent);
+        assertEquals(403, response.getStatus());
+        assertTrue(McpHttpTestSupport.bodyOf(response).contains(ISSUER + "/login/"));
+    }
+
 }
