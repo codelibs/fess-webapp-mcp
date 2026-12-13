@@ -111,12 +111,10 @@ public class McpOAuthApiManager implements WebApiManager {
     /**
      * Keeps a login session that must change its password on these paths, where the pages that grant access check it
      * themselves and explain what to do. The client endpoints (register, token and revoke) do not use the session.
-     * <p>
-     * This implements a method that Fess core added to {@link WebApiManager}; it has no {@code @Override} so that the
-     * plugin also builds against a core that does not declare it.
      *
      * @return true
      */
+    @Override
     public boolean isPasswordChangeRequirementHandled() {
         return true;
     }
