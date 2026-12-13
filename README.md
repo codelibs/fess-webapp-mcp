@@ -309,7 +309,7 @@ A `search` result carries more than the hits, and a client that ignores the rest
   the shipped `system.properties` — folds near-duplicate results *after* the count is taken, so with it on,
   fewer than `total` items are obtainable however far you page. Measured on a corpus of 30 near-identical
   documents: `total` is 30 with `total_relation` `EQUAL_TO`, 29 items come back, and `start=29` yields an
-  empty array. Fess's own `/api/v2/search` reports the same split. Set `result.collapsed=none` (or `host` or `site`, whose `total` counts the hosts or sites) if you need
+  empty array. Fess's own `/api/v2/search` reports the same split. Set `result.collapsed=none` (or `host`, whose `total` counts the hosts) if you need
   the two numbers to agree.
 - **`partial` says the search did not complete.** A search that timed out, or that never reached a working
   search engine at all, still returns an ordinary short or empty result with no error. Without checking this
