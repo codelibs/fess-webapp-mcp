@@ -19,6 +19,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -107,16 +108,26 @@ public class OAuthServer {
      * @return the user
      */
     public static OAuthUser toOAuthUser(final FessUserBean userBean) {
+        return toOAuthUser(userBean,
+                name -> ComponentUtil.getComponent(UserService.class).getUserByName(name).map(User::getId).orElse(null));
+    }
+
+    /**
+     * A session read back from the OpenSearch session store, on another node or after a restart, holds the user
+     * without the id of its document. The id of a local user is then the one of the stored user of that name.
+     */
+    static OAuthUser toOAuthUser(final FessUserBean userBean, final Function<String, String> storedId) {
         final List<String> permissions = Arrays.asList(userBean.getPermissions());
         if (userBean.getFessUser() instanceof final User user) {
             final Long changedAt = userBean.getPasswordChangedAt() != null ? userBean.getPasswordChangedAt() : user.getPasswordChangedAt();
-            return new OAuthUser(OAuthUser.TYPE_LOCAL, userBean.getUserId(), permissions, toLocalUser(user, changedAt));
+            final String docId = user.getId() != null ? user.getId() : storedId.apply(user.getName());
+            return new OAuthUser(OAuthUser.TYPE_LOCAL, userBean.getUserId(), permissions, toLocalUser(docId, user, changedAt));
         }
         return new OAuthUser(userBean.getFessUser().getClass().getSimpleName(), userBean.getUserId(), permissions, null);
     }
 
-    private static OAuthUser.LocalUser toLocalUser(final User user, final Long passwordChangedAt) {
-        return new OAuthUser.LocalUser(user.getId(), passwordChangedAt != null ? passwordChangedAt : 0L, sorted(user.getRoles()),
+    private static OAuthUser.LocalUser toLocalUser(final String docId, final User user, final Long passwordChangedAt) {
+        return new OAuthUser.LocalUser(docId, passwordChangedAt != null ? passwordChangedAt : 0L, sorted(user.getRoles()),
                 sorted(user.getGroups()));
     }
 
@@ -127,7 +138,7 @@ public class OAuthServer {
     private Optional<OAuthUser.LocalUser> findLocalUser(final String name) {
         return ComponentUtil.getComponent(UserService.class)
                 .getUserByName(name)
-                .map(user -> Optional.of(toLocalUser(user, user.getPasswordChangedAt())))
+                .map(user -> Optional.of(toLocalUser(user.getId(), user, user.getPasswordChangedAt())))
                 .orElse(Optional.empty());
     }
 
