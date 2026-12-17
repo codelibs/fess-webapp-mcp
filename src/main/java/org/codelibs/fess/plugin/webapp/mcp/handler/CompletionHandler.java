@@ -24,6 +24,7 @@ import java.util.stream.Collectors;
 
 import jakarta.servlet.http.HttpServletResponse;
 
+import org.codelibs.core.lang.StringUtil;
 import org.codelibs.fess.entity.SearchRequestParams.SearchRequestType;
 import org.codelibs.fess.helper.SuggestHelper;
 import org.codelibs.fess.plugin.webapp.mcp.ErrorCode;
@@ -197,6 +198,10 @@ public class CompletionHandler implements McpMethodHandler {
         builder.addKind(SuggestItem.Kind.QUERY.toString());
         builder.addKind(SuggestItem.Kind.DOCUMENT.toString());
         getCallerRoles().forEach(builder::addRole);
+        final String virtualHostKey = getVirtualHostKey();
+        if (StringUtil.isNotBlank(virtualHostKey)) {
+            builder.addTag(virtualHostKey);
+        }
         return builder;
     }
 
@@ -217,6 +222,16 @@ public class CompletionHandler implements McpMethodHandler {
      */
     protected Set<String> getCallerRoles() {
         return ComponentUtil.getRoleQueryHelper().build(SearchRequestType.SUGGEST);
+    }
+
+    /**
+     * Returns the virtual host key of the current request, which restricts suggestions to the
+     * documents of that virtual host as the core suggest API does.
+     *
+     * @return the virtual host key; blank when the request has none
+     */
+    protected String getVirtualHostKey() {
+        return ComponentUtil.getVirtualHostHelper().getVirtualHostKey();
     }
 
     /**
