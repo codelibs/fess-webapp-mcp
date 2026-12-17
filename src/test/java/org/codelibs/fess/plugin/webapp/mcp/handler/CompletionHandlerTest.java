@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Collections;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -353,6 +354,11 @@ public class CompletionHandlerTest {
             protected Set<String> getCallerRoles() {
                 return new LinkedHashSet<>(List.of("Rguest", "1guest"));
             }
+
+            @Override
+            protected String getVirtualHostKey() {
+                return "";
+            }
         };
 
         h.buildSuggestRequest("mcp");
@@ -379,11 +385,50 @@ public class CompletionHandlerTest {
             protected Set<String> getCallerRoles() {
                 return Set.of();
             }
+
+            @Override
+            protected String getVirtualHostKey() {
+                return "";
+            }
         };
 
         h.buildSuggestRequest("mcp");
 
         assertEquals(List.of(SuggestItem.Kind.QUERY.toString(), SuggestItem.Kind.DOCUMENT.toString()), addedKinds,
                 "completion must ask for both query-log and document derived items");
+    }
+
+    @Test
+    public void testCompletionSuggestRequestIsScopedToTheVirtualHost() {
+        // The core suggest API scopes its words to the virtual host of the request; so must this one.
+        for (final String key : new String[] { "vha", "" }) {
+            final List<String> addedTags = new ArrayList<>();
+            final CompletionHandler h = new CompletionHandler() {
+                @Override
+                protected SuggestRequestBuilder newSuggestRequestBuilder() {
+                    return new SuggestRequestBuilder(null, null, null) {
+                        @Override
+                        public SuggestRequestBuilder addTag(final String tag) {
+                            addedTags.add(tag);
+                            return this;
+                        }
+                    };
+                }
+
+                @Override
+                protected Set<String> getCallerRoles() {
+                    return Collections.emptySet();
+                }
+
+                @Override
+                protected String getVirtualHostKey() {
+                    return key;
+                }
+            };
+
+            h.buildSuggestRequest("mcp");
+
+            assertEquals(key.isEmpty() ? List.of() : List.of(key), addedTags);
+        }
     }
 }
