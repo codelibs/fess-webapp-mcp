@@ -360,9 +360,9 @@ value that is none of these or `none` makes `/mcp` answer 503.
 Required** on the General settings page), the search pages send an anonymous visitor to the login page and
 `/api/v2` answers 401 `auth_required`. `/mcp` in `none` mode refuses the same caller with HTTP 403 and a
 JSON-RPC `-32600` error naming both settings, for every method including `server/discover`. A request that
-carries a Fess login session is served. `fess_token` and `oauth` authenticate the caller themselves, so a
-valid credential is accepted regardless of `login.required`. A site that requires a login and wants MCP
-clients must therefore use one of those two modes.
+carries a Fess login session is served. `fess_token`, `oauth`, and `fess_oauth` authenticate the caller themselves,
+so a valid credential is accepted regardless of `login.required`. A site that requires a login and wants MCP
+clients must therefore use one of those three modes.
 
 An `oauth` configuration that is missing a required key **falls back to `none` rather than failing hard**,
 which means the endpoint silently starts serving anonymous callers. That fallback is logged at ERROR naming
@@ -388,9 +388,13 @@ The issuer is the public base URL of Fess, including a context path. It must be 
   `fess_oauth` as an unknown mode and serves `/mcp` anonymously.
 - **Behind a reverse proxy**, set `rate.limit.trusted.proxies`, or all users share one rate limit. Also set
   `session.cookie.secure=true`.
-- **Under a context path** (issuer `https://host/fess`), clients look for the metadata at
-  `https://host/.well-known/oauth-authorization-server/fess`, which Fess cannot serve. Have the proxy forward it to
-  `/fess/.well-known/oauth-authorization-server`.
+- **Under a context path** (issuer `https://host/fess`), clients look for metadata at the root of the host, which
+  Fess cannot serve. Have the proxy forward both of these, or some clients cannot sign in:
+
+  | Request | Forward to |
+  |---|---|
+  | `/.well-known/oauth-authorization-server/fess` | `/fess/.well-known/oauth-authorization-server` |
+  | `/.well-known/oauth-protected-resource/fess/mcp` | `/fess/.well-known/oauth-protected-resource/mcp` |
 - **Only clients that receive the redirect on the user's computer** (`http://127.0.0.1`, `http://[::1]`,
   `http://localhost`) can register: command-line and desktop clients, not web-hosted connectors.
 
@@ -1172,9 +1176,11 @@ the correct audience is `https://fess.example.com/api/mcp`, and the metadata doc
 That URL is built under the application's own prefix rather than the host-rooted form RFC 9728 §3.1 specifies
 (`https://fess.example.com/.well-known/oauth-protected-resource/api/mcp`). The deviation is forced: the §3.1
 URL lies outside the servlet context and Fess cannot serve it under a context path at all. The two forms are
-identical at the root. Clients that follow the `resource_metadata` URL advertised in the `WWW-Authenticate`
-challenge — the discovery flow both RFC 9728 and the MCP Authorization specification prescribe — are
-unaffected; a client that constructs the §3.1 URL itself gets a 404 under a subpath deployment.
+identical at the root. A client that follows the `resource_metadata` URL advertised in the `WWW-Authenticate`
+challenge — the discovery flow both RFC 9728 and the MCP Authorization specification prescribe — finds the document.
+Some clients, Claude Code, Codex CLI and Gemini CLI among them, request the §3.1 URL without reading the challenge
+first, so have the reverse proxy forward `/.well-known/oauth-protected-resource/api/mcp` to
+`/api/.well-known/oauth-protected-resource/mcp`.
 
 ### When the OAuth configuration is not usable
 
@@ -1271,7 +1277,8 @@ These are deliberate, reviewed choices, not oversights:
 11. **The protected-resource metadata URL is built under the application's prefix**, not host-rooted as
     RFC 9728 §3.1 specifies. The deviation is forced — the §3.1 URL is above the servlet context and Fess
     cannot serve it at all — and the two forms coincide at the root, so only subpath deployments see any
-    difference.
+    difference. There, have the proxy forward the §3.1 URL (see
+    [Deployments under a context path](#deployments-under-a-context-path)).
 12. **Tool inputs are type-checked, not schema-validated.** `inputSchema` is advertised for clients to
     validate against; the server checks that required arguments are present and that each declared argument
     has the right top-level JSON type, but does not validate nested element types, formats, or ranges. There
