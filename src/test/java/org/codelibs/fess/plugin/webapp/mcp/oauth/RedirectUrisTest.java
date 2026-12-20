@@ -27,7 +27,7 @@ public class RedirectUrisTest {
     @Test
     public void testLoopbackUrisAreAllowed() {
         for (final String uri : List.of("http://127.0.0.1/callback", "http://localhost:12345/callback", "http://[::1]:5/cb",
-                "http://127.0.0.1:19876/mcp/oauth/callback")) {
+                "http://127.0.0.1:19876/mcp/oauth/callback", "http://127.0.0.1/caf%C3%A9?a=%E2%80%AE")) {
             assertTrue(RedirectUris.isAllowed(uri), uri);
         }
     }
@@ -38,7 +38,8 @@ public class RedirectUrisTest {
                 "http://evil.example/cb", "http://127.0.0.1@evil.example/cb", "http://user@127.0.0.1/cb", "http://127.0.0.1/cb#frag",
                 "http://127.1/cb", "http://0.0.0.0/cb", "http://LOCALHOST/cb", "http://%31%32%37.0.0.1/cb", "http://127.0.0.1:99999/cb",
                 "http://127.0.0.1:/cb", "cursor://callback", "javascript:alert(1)", "//127.0.0.1/cb", "/cb",
-                "http://127.0.0.1/cb\r\nSet-Cookie: x=y", "http://127.0.0.1/" + "a".repeat(600))) {
+                "http://127.0.0.1/cb\r\nSet-Cookie: x=y", "http://127.0.0.1/\u202Emoc.elpmaxe", "http://127.0.0.1/caf\u00e9",
+                "http://127.0.0.1/cb?a=\u200B", "http://127.0.0.1/" + "a".repeat(600))) {
             assertFalse(RedirectUris.isAllowed(uri), uri);
         }
         assertFalse(RedirectUris.isAllowed(null));
