@@ -26,6 +26,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -95,6 +97,8 @@ public class McpOAuthApiManagerTest {
 
         String issuer = ISSUER;
 
+        Set<String> allowedOrigins = Set.of();
+
         FessUserBean loginUser;
 
         boolean admin;
@@ -111,6 +115,11 @@ public class McpOAuthApiManagerTest {
         @Override
         protected boolean isEnabled() {
             return enabled;
+        }
+
+        @Override
+        protected Set<String> getAllowedOrigins() {
+            return allowedOrigins;
         }
 
         @Override
@@ -259,6 +268,28 @@ public class McpOAuthApiManagerTest {
             register();
         }
         assertEquals(429, send(large).getStatus());
+    }
+
+    @Test
+    public void testAWebPageRegistersOnlyFromAListedOrigin() {
+        manager.body = "{\"redirect_uris\":[\"http://127.0.0.1/cb\"]}";
+        final Function<String, Integer> register = origin -> {
+            final MockletHttpServletRequestImpl request = McpHttpTestSupport.newRequest("POST", "/mcp-oauth/register");
+            request.setContentType("application/json");
+            if (origin != null) {
+                request.addHeader("Origin", origin);
+            }
+            return send(request).getStatus();
+        };
+        // more refusals than the limit allows: they must not count against it
+        for (int i = 0; i < 11; i++) {
+            assertEquals(403, register.apply("https://evil.example"));
+        }
+        assertEquals(403, register.apply("null"));
+        assertEquals(201, register.apply(null));
+        manager.allowedOrigins = Set.of("http://localhost:6274");
+        assertEquals(201, register.apply("http://localhost:6274"));
+        assertEquals(403, register.apply("https://evil.example"));
     }
 
     @Test

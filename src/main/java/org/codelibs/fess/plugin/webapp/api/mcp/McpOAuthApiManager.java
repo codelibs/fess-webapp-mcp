@@ -25,6 +25,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -32,6 +33,7 @@ import org.codelibs.core.misc.Pair;
 import org.codelibs.fess.api.WebApiManager;
 import org.codelibs.fess.entity.FessUser;
 import org.codelibs.fess.mylasta.action.FessUserBean;
+import org.codelibs.fess.plugin.webapp.mcp.OriginValidator;
 import org.codelibs.fess.plugin.webapp.mcp.RateLimiter;
 import org.codelibs.fess.plugin.webapp.mcp.json.Json;
 import org.codelibs.fess.plugin.webapp.mcp.oauth.OAuthException;
@@ -166,6 +168,10 @@ public class McpOAuthApiManager implements WebApiManager {
         if (!requireMethod("POST", request, response)) {
             return;
         }
+        // Before the limiter, so that a refused page does not spend the budget of the visitor's address.
+        if (registration) {
+            requireAllowedOrigin(request);
+        }
         final RateLimiter limiter = registration ? registrationLimiter : tokenLimiter;
         final String clientIp = getClientIp(request);
         if (!limiter.tryAcquire(rateLimitKey(clientIp))) {
@@ -209,6 +215,31 @@ public class McpOAuthApiManager implements WebApiManager {
         if (contentType == null || !expected.equalsIgnoreCase(contentType.split(";", 2)[0].trim())) {
             throw new OAuthException("invalid_request", "Content-Type must be " + expected + ".");
         }
+    }
+
+    /**
+     * Refuses a registration from a web page whose origin is not listed in {@code mcp.allowed.origins}. Fess's CORS
+     * answers every origin by default, so any web page could otherwise register clients from its visitors' addresses.
+     * Native clients send no {@code Origin}.
+     */
+    private void requireAllowedOrigin(final HttpServletRequest request) {
+        if (request.getHeader("Origin") == null) {
+            return;
+        }
+        try {
+            OriginValidator.validate(request, getAllowedOrigins());
+        } catch (final McpError e) {
+            throw new OAuthException(403, "invalid_request", "This origin is not listed in mcp.allowed.origins.");
+        }
+    }
+
+    /**
+     * Returns the origins that {@code mcp.allowed.origins} lists.
+     *
+     * @return the allowed origins
+     */
+    protected Set<String> getAllowedOrigins() {
+        return OriginValidator.parseAllowedOrigins(ComponentUtil.getFessConfig().getSystemProperty("mcp.allowed.origins"));
     }
 
     private Map<String, Object> readJson(final HttpServletRequest request) throws IOException {
