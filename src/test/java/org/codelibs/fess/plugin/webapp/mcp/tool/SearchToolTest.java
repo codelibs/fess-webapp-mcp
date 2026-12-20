@@ -1052,10 +1052,36 @@ public class SearchToolTest {
         protected boolean isResultCollapsed() {
             return false;
         }
+
+        @Override
+        protected String getCollapseInnerHitsName() {
+            return "collapsed_docs";
+        }
     }
 
     // ------------------------------------------------------------------
     // 'as' must not swallow the required q
+
+    @Test
+    public void testAFoldedHitCarriesTheCollapseGroup() {
+        final Map<String, Object> doc =
+                Map.of("doc_id", "a", "content_description", "x", "collapsed_docs_count", 3L, "collapsed_docs_group", "0101");
+
+        final Map<String, Object> hit = searchTool.buildHit(doc);
+        assertEquals(3L, hit.get("collapsed_docs_count"));
+        assertEquals("0101", hit.get("collapsed_docs_group"));
+        final String text = (String) searchTool.createDocumentContent(doc, 1).get("text");
+        assertTrue(text.contains("**Collapsed Documents**: 3 (collapse_group: 0101)"), text);
+    }
+
+    @Test
+    public void testAHitWithNothingFoldedHasNoCollapseFields() {
+        final Map<String, Object> doc = Map.of("doc_id", "a", "content_description", "x");
+
+        assertFalse(searchTool.buildHit(doc).containsKey("collapsed_docs_group"));
+        assertFalse(searchTool.buildHit(doc).containsKey("collapsed_docs_count"));
+        assertFalse(((String) searchTool.createDocumentContent(doc, 1).get("text")).contains("Collapsed"));
+    }
 
     @Test
     public void testAdvancedConditionsCarryTheRequiredQuery() {
