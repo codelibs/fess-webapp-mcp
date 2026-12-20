@@ -112,8 +112,12 @@ public class SearchTool implements McpTool {
     public Map<String, Object> getOutputSchema() {
         final Map<String, Object> hit = new LinkedHashMap<>();
         hit.put("type", "object");
-        hit.put("properties", Map.of("doc_id", Map.of("type", "string"), "title", Map.of("type", "string"), "url", Map.of("type", "string"),
-                "score", Map.of("type", "number"), "content_description", Map.of("type", "string")));
+        hit.put("properties",
+                Map.of("doc_id", Map.of("type", "string"), "title", Map.of("type", "string"), "url", Map.of("type", "string"), "score",
+                        Map.of("type", "number"), "content_description", Map.of("type", "string"), "collapsed_docs_count",
+                        Map.of("type", "integer", "description",
+                                "documents of the collapse group of this hit, itself included; present when others are folded into it"),
+                        "collapsed_docs_group", Map.of("type", "string", "description", "pass it as collapse_group to list them")));
         // No field is guaranteed present on every Fess document item: title/url can be
         // entirely absent from _source for a malformed or partially-indexed document, and score
         // is absent when rank fusion has no BM25 branch (e.g. kNN-only semantic search).
@@ -529,7 +533,23 @@ public class SearchTool implements McpTool {
         if (!digest.isEmpty()) {
             hit.put("content_description", digest);
         }
+        // Fess sets these on a hit that result collapsing folded other documents into.
+        final String innerHitsName = getCollapseInnerHitsName();
+        putIfNotNull(hit, "collapsed_docs_count", doc.get(innerHitsName + "_count"));
+        final Object group = doc.get(innerHitsName + "_group");
+        if (group != null) {
+            hit.put("collapsed_docs_group", group.toString());
+        }
         return hit;
+    }
+
+    /**
+     * Returns the name under which Fess puts the folded documents of a hit on the document item.
+     *
+     * @return {@code query.collapse.inner.hits.name}
+     */
+    protected String getCollapseInnerHitsName() {
+        return getFessConfig().getQueryCollapseInnerHitsName();
     }
 
     /**
@@ -890,6 +910,12 @@ public class SearchTool implements McpTool {
         }
         if (score != null) {
             sb.append("**Score**: ").append(score).append("\n");
+        }
+        final String innerHitsName = getCollapseInnerHitsName();
+        final Object count = doc.get(innerHitsName + "_count");
+        final Object group = doc.get(innerHitsName + "_group");
+        if (count != null && group != null) {
+            sb.append("**Collapsed Documents**: ").append(count).append(" (collapse_group: ").append(group).append(")\n");
         }
         sb.append("\n");
 

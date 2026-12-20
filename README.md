@@ -311,6 +311,8 @@ A `search` result carries more than the hits, and a client that ignores the rest
   documents: `total` is 30 with `total_relation` `EQUAL_TO`, 29 items come back, and `start=29` yields an
   empty array. Fess's own `/api/v2/search` reports the same split. Set `result.collapsed=none` (or `host`, whose `total` counts the hosts) if you need
   the two numbers to agree.
+  A hit that others are folded into carries `collapsed_docs_count` and `collapsed_docs_group`; pass the group back
+  as `collapse_group` to list its documents.
 - **`partial` says the search did not complete.** A search that timed out, or that never reached a working
   search engine at all, still returns an ordinary short or empty result with no error. Without checking this
   flag, an agent reports "no documents matched" when the index is simply down.
@@ -944,7 +946,7 @@ A missing `ref`, `argument`, `argument.name`, or (for `ref/prompt`) `ref.name` i
 
 | Field | Type | Always present | Description |
 |-------|------|----------------|-------------|
-| `hits` | array | Yes | Each entry may carry `doc_id`, `title`, `url`, `score`, `content_description`; none is guaranteed |
+| `hits` | array | Yes | Each entry may carry `doc_id`, `title`, `url`, `score`, `content_description`, and, when other documents are folded into it, `collapsed_docs_count` and `collapsed_docs_group`; none is guaranteed |
 | `total` | integer | Yes | Number of matching documents |
 | `total_relation` | string | No | `EQUAL_TO` when `total` is exact, `GREATER_THAN_OR_EQUAL_TO` when the engine stopped counting. Omitted rather than fabricated when Fess did not supply one. |
 | `has_more` | boolean | Yes | Whether a page exists after this one |

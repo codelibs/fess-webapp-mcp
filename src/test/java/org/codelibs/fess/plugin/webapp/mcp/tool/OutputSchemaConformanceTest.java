@@ -160,6 +160,15 @@ public class OutputSchemaConformanceTest {
     }
 
     @Test
+    public void testSearchResultConformsToItsOwnSchema_FoldedHit() {
+        final Map<String, Object> result = searchToolReturning(
+                List.of(Map.of("title", "t", "url", "https://example.com/", "collapsed_docs_count", 2L, "collapsed_docs_group", "0101")))
+                        .call(Map.of("q", "x"), new McpCallContext());
+
+        assertConforms(new SearchTool().getOutputSchema(), result.get("structuredContent"), "structuredContent");
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     public void testSearchResultConformsToItsOwnSchema_MinimalHit() {
         // A hit carrying only title and url (no score/content_description) must still validate.
@@ -533,6 +542,11 @@ public class OutputSchemaConformanceTest {
         @Override
         protected boolean isResultCollapsed() {
             return false;
+        }
+
+        @Override
+        protected String getCollapseInnerHitsName() {
+            return "collapsed_docs";
         }
     }
 }
