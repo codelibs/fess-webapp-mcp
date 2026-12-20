@@ -103,6 +103,8 @@ public class McpOAuthApiManagerTest {
 
         String body = "";
 
+        String clientIp = "192.0.2.1";
+
         @Override
         protected boolean isActive() {
             return active;
@@ -150,7 +152,12 @@ public class McpOAuthApiManagerTest {
 
         @Override
         protected String getClientIp(final jakarta.servlet.http.HttpServletRequest request) {
-            return "192.0.2.1";
+            return clientIp;
+        }
+
+        @Override
+        protected int getRateLimitIpv6PrefixLength() {
+            return 64;
         }
 
         @Override
@@ -178,6 +185,13 @@ public class McpOAuthApiManagerTest {
             throw new IllegalStateException(e);
         }
         return response;
+    }
+
+    private int registerStatus() {
+        manager.body = "{\"redirect_uris\":[\"http://127.0.0.1/cb\"]}";
+        final MockletHttpServletRequestImpl request = McpHttpTestSupport.newRequest("POST", "/mcp-oauth/register");
+        request.setContentType("application/json");
+        return send(request).getStatus();
     }
 
     private String register() {
@@ -394,10 +408,15 @@ public class McpOAuthApiManagerTest {
     }
 
     @Test
-    public void testAddressesOfOneIpv6NetworkShareARateLimit() {
-        assertEquals(McpOAuthApiManager.rateLimitKey("2001:db8:1:2::1"), McpOAuthApiManager.rateLimitKey("2001:db8:1:2:ffff::9"));
-        assertFalse(McpOAuthApiManager.rateLimitKey("2001:db8:1:2::1").equals(McpOAuthApiManager.rateLimitKey("2001:db8:1:3::1")));
-        assertEquals("192.0.2.1", McpOAuthApiManager.rateLimitKey("192.0.2.1"));
+    public void testAddressesOfOneIpv6NetworkShareARateLimit() throws Exception {
+        for (int i = 1; i <= 10; i++) {
+            manager.clientIp = "2001:db8:1:2::" + i;
+            assertEquals(201, registerStatus());
+        }
+        manager.clientIp = "2001:db8:1:2:ffff::9";
+        assertEquals(429, registerStatus());
+        manager.clientIp = "2001:db8:1:3::1";
+        assertEquals(201, registerStatus());
     }
 
     @Test

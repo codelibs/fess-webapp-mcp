@@ -480,7 +480,9 @@ Same-origin browser clients do not preflight and are unaffected.
 `resources/read` calls one caller may make per minute — every method that reaches a Fess backend. Exceeding
 it returns HTTP 429 with a `Retry-After` header. Set it to `0` to disable.
 
-The limit is keyed on the authenticated subject, or on the client IP when there is none. **Behind a reverse
+The limit is keyed on the authenticated subject, or on the client IP when there is none. As in Fess's own rate
+limits, the IPv6 addresses of one prefix (`rate.limit.ipv6.prefix.length`, 64 by default) count as one client.
+**Behind a reverse
 proxy, set Fess's `rate.limit.trusted.proxies`**: without it, `X-Forwarded-For` is ignored and every caller
 behind the proxy shares one bucket. This limiter is per-caller fairness, not a flood defence — see
 [deviation 8](#deviations-from-the-specification).

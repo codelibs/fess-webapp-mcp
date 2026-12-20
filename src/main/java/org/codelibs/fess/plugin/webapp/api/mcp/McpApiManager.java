@@ -855,8 +855,17 @@ public class McpApiManager extends BaseApiManager {
         // "sub": "" -- and keying on that string would put every such caller, from every peer,
         // into one shared bucket, where they would 429 each other. Absent and blank are the same
         // thing here: no subject to key on, so fall back to the peer.
-        final String clientIp = resolveClientIp(request);
-        return clientIp != null ? clientIp : "unknown";
+        return RateLimiter.clientKey(resolveClientIp(request), getRateLimitIpv6PrefixLength());
+    }
+
+    /**
+     * Returns the number of leading bits of an IPv6 address that identify one client, Fess's
+     * {@code rate.limit.ipv6.prefix.length}. A seam, like {@link #resolveClientIp}.
+     *
+     * @return the prefix length
+     */
+    protected int getRateLimitIpv6PrefixLength() {
+        return ComponentUtil.getFessConfig().getRateLimitIpv6PrefixLengthAsInteger();
     }
 
     /**
