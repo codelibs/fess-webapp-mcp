@@ -118,6 +118,11 @@ public class AuthenticatorTest {
         }
 
         @Override
+        protected int getRateLimitIpv6PrefixLength() {
+            return 64;
+        }
+
+        @Override
         protected boolean isEnabled() {
             // no-op: the real implementation reads mcp.enabled from the container. Without this
             // override, process() would throw resolving ComponentUtil before authenticate() ever

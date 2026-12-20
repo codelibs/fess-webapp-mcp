@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -30,6 +31,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 import org.codelibs.core.lang.StringUtil;
 import org.codelibs.core.misc.Pair;
@@ -101,6 +103,12 @@ public class McpApiManagerHttpTest {
             // exercise (subject-when-authenticated, IP otherwise) while skipping the container.
             // The trusted-proxy logic itself is Fess's, and is covered by Fess's own tests.
             return request.getRemoteAddr();
+        }
+
+        @Override
+        protected int getRateLimitIpv6PrefixLength() {
+            // the default of rate.limit.ipv6.prefix.length, which comes from the container
+            return 64;
         }
 
         @Override
@@ -1336,6 +1344,25 @@ public class McpApiManagerHttpTest {
         };
         assertEquals("unknown", manager.resolveRateLimitKey(McpHttpTestSupport.newRequest("POST", "/mcp"), new McpCallContext()),
                 "a null client IP must not reach ConcurrentHashMap");
+    }
+
+    @Test
+    public void testAddressesOfOneIpv6PrefixShareARateLimitKey() {
+        final String[] clientIp = new String[1];
+        final TestManager manager = new TestManager() {
+            @Override
+            protected String resolveClientIp(final HttpServletRequest request) {
+                return clientIp[0];
+            }
+        };
+        final Function<String, String> key = ip -> {
+            clientIp[0] = ip;
+            return manager.resolveRateLimitKey(McpHttpTestSupport.newRequest("POST", "/mcp"), new McpCallContext());
+        };
+
+        assertEquals(key.apply("2001:db8:1:2::1"), key.apply("2001:db8:1:2:ffff::9"));
+        assertNotEquals(key.apply("2001:db8:1:2::1"), key.apply("2001:db8:1:3::1"));
+        assertEquals("192.0.2.1", key.apply("192.0.2.1"));
     }
 
     // ------------------------------------------------------------------

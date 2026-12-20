@@ -18,6 +18,8 @@ package org.codelibs.fess.plugin.webapp.mcp;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
+import org.codelibs.fess.util.IpAddressUtil;
+
 /**
  * A fixed-window, per-key request-rate limiter.
  *
@@ -175,5 +177,17 @@ public class RateLimiter {
      */
     public int getRetryAfterSeconds() {
         return WINDOW_SECONDS;
+    }
+
+    /**
+     * Returns the key a limit counts a client address under. As in the rate limits of Fess, the IPv6 addresses of one
+     * prefix share a key, because one host normally holds a whole prefix.
+     *
+     * @param clientIp the client address, may be null
+     * @param ipv6PrefixLength the value of {@code rate.limit.ipv6.prefix.length}
+     * @return the key, {@code unknown} when there is no address
+     */
+    public static String clientKey(final String clientIp, final int ipv6PrefixLength) {
+        return clientIp == null ? "unknown" : IpAddressUtil.toBucketKey(clientIp, ipv6PrefixLength);
     }
 }
