@@ -71,7 +71,9 @@ public final class RedirectUris {
     }
 
     private static URI parse(final String value) {
-        if (value == null || value.length() > MAX_LENGTH) {
+        // A URI is printable ASCII (RFC 3986), but java.net.URI also takes other characters, and one such as U+202E
+        // would reverse the address that the consent page shows.
+        if (value == null || value.length() > MAX_LENGTH || !value.chars().allMatch(c -> c > 0x20 && c < 0x7f)) {
             return null;
         }
         try {
