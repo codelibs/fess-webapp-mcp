@@ -40,7 +40,8 @@ import jakarta.servlet.http.HttpServletResponse;
 
 /**
  * The authorization server metadata (RFC 8414) of {@code mcp.auth.mode=fess_oauth}. It is served under the
- * issuer; a Fess under a context path needs a reverse proxy to map the root well-known path to it.
+ * issuer; a Fess under a context path needs a reverse proxy to map the root well-known path to it, unless the
+ * client also reads {@code <issuer>/.well-known/openid-configuration}.
  */
 public class McpAuthorizationServerMetadataApiManager implements WebApiManager {
 
@@ -87,7 +88,9 @@ public class McpAuthorizationServerMetadataApiManager implements WebApiManager {
             response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
             return;
         }
-        final byte[] bytes = Json.write(metadata(config.get().issuer())).getBytes(StandardCharsets.UTF_8);
+        final String issuer = config.get().issuer();
+        final Map<String, Object> body = OPENID_PATH.equals(request.getServletPath()) ? openIdConfiguration(issuer) : metadata(issuer);
+        final byte[] bytes = Json.write(body).getBytes(StandardCharsets.UTF_8);
         response.setStatus(HttpServletResponse.SC_OK);
         response.setContentType("application/json; charset=UTF-8");
         response.setContentLength(bytes.length);
@@ -110,6 +113,18 @@ public class McpAuthorizationServerMetadataApiManager implements WebApiManager {
         body.put("revocation_endpoint_auth_methods_supported", List.of("none"));
         body.put("authorization_response_iss_parameter_supported", true);
         body.put("scopes_supported", List.of(OAuthService.SCOPE_SEARCH, OAuthService.SCOPE_OFFLINE));
+        return body;
+    }
+
+    /**
+     * The metadata with the fields OpenID Connect Discovery requires, for clients that validate this URL as
+     * such and otherwise reject it. No ID token is issued, so the key set is empty.
+     */
+    static Map<String, Object> openIdConfiguration(final String issuer) {
+        final Map<String, Object> body = metadata(issuer);
+        body.put("jwks_uri", issuer + McpOAuthApiManager.PATH_PREFIX + McpOAuthApiManager.JWKS);
+        body.put("subject_types_supported", List.of("public"));
+        body.put("id_token_signing_alg_values_supported", List.of("RS256"));
         return body;
     }
 

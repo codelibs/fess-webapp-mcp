@@ -418,8 +418,9 @@ Fess, or switching `mcp.auth.mode` away and back, does not revoke them. The page
 | `mcp.oauth.server.grant.ttl.seconds` | `604800` | Lifetime of a grant of a local user. |
 | `mcp.oauth.server.external.grant.ttl.seconds` | `28800` | Lifetime of a grant of an LDAP or SSO user. |
 
-Endpoints: `/.well-known/oauth-authorization-server` (also served as `openid-configuration`; no ID tokens are
-issued), `/mcp-oauth/register` (RFC 7591, public clients), `authorize` (PKCE S256 and `resource` required),
+Endpoints: `/.well-known/oauth-authorization-server` (also served as `openid-configuration`, with the fields
+OpenID Connect Discovery requires and an empty key set at `/mcp-oauth/jwks`; no ID tokens are issued),
+`/mcp-oauth/register` (RFC 7591, public clients), `authorize` (PKCE S256 and `resource` required),
 `token`, and `revoke` (RFC 7009). Client ID Metadata Documents are not supported yet. Credentials are stored as
 SHA-256 hashes in the `fess_mcp_oauth` index (named after the prefix of `index.user.index`).
 

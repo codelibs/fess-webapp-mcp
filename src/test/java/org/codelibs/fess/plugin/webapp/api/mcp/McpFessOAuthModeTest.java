@@ -16,6 +16,7 @@
 package org.codelibs.fess.plugin.webapp.api.mcp;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -157,6 +158,10 @@ public class McpFessOAuthModeTest {
     }
 
     private MockletHttpServletResponseImpl authorizationServer(final boolean active) throws Exception {
+        return authorizationServer(active, "/.well-known/oauth-authorization-server");
+    }
+
+    private MockletHttpServletResponseImpl authorizationServer(final boolean active, final String path) throws Exception {
         final McpAuthorizationServerMetadataApiManager metadata = new McpAuthorizationServerMetadataApiManager() {
             @Override
             protected boolean isActive() {
@@ -173,7 +178,7 @@ public class McpFessOAuthModeTest {
                 // needs the container
             }
         };
-        final MockletHttpServletRequestImpl request = McpHttpTestSupport.newRequest("GET", "/.well-known/oauth-authorization-server");
+        final MockletHttpServletRequestImpl request = McpHttpTestSupport.newRequest("GET", path);
         final MockletHttpServletResponseImpl response = McpHttpTestSupport.newResponse(request);
         metadata.process(request, response, null);
         return response;
@@ -192,6 +197,22 @@ public class McpFessOAuthModeTest {
         assertEquals(ISSUER + "/mcp-oauth/token", as.get("token_endpoint"));
         assertEquals(List.of("S256"), as.get("code_challenge_methods_supported"));
         assertEquals(Boolean.TRUE, as.get("authorization_response_iss_parameter_supported"));
+    }
+
+    @Test
+    public void testOpenIdConfigurationCarriesTheFieldsOidcDiscoveryRequires() throws Exception {
+        final Map<String, Object> openid =
+                Json.parseObject(McpHttpTestSupport.bodyOf(authorizationServer(true, "/.well-known/openid-configuration")));
+        assertEquals(ISSUER, openid.get("issuer"));
+        assertEquals(ISSUER + "/mcp-oauth/jwks", openid.get("jwks_uri"));
+        assertEquals(List.of("public"), openid.get("subject_types_supported"));
+        assertEquals(List.of("RS256"), openid.get("id_token_signing_alg_values_supported"));
+        assertEquals(List.of("S256"), openid.get("code_challenge_methods_supported"));
+
+        // The RFC 8414 document stays as it was.
+        final Map<String, Object> as = Json.parseObject(McpHttpTestSupport.bodyOf(authorizationServer(true)));
+        assertFalse(as.containsKey("jwks_uri"));
+        assertFalse(as.containsKey("id_token_signing_alg_values_supported"));
     }
 
     @Test
