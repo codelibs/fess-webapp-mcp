@@ -251,7 +251,7 @@ public class McpOAuthApiManagerTest {
     @Test
     public void testNothingIsServedInAnotherMode() {
         manager.active = false;
-        for (final String path : List.of("authorize", "consent", "register", "token", "revoke", "grants")) {
+        for (final String path : List.of("authorize", "consent", "register", "token", "revoke", "grants", "jwks")) {
             assertEquals(404, send(McpHttpTestSupport.newRequest("POST", "/mcp-oauth/" + path)).getStatus(), path);
         }
         assertTrue(store.docs.isEmpty());
@@ -266,6 +266,14 @@ public class McpOAuthApiManagerTest {
         manager.issuer = ISSUER;
         manager.enabled = false;
         assertEquals(503, send(McpHttpTestSupport.newRequest("POST", "/mcp-oauth/token")).getStatus());
+    }
+
+    @Test
+    public void testTheKeySetNamedByOpenIdConfigurationIsEmpty() {
+        final MockletHttpServletResponseImpl response = send(McpHttpTestSupport.newRequest("GET", "/mcp-oauth/jwks"));
+        assertEquals(200, response.getStatus());
+        assertEquals(Map.of("keys", List.of()), Json.parseObject(McpHttpTestSupport.bodyOf(response)));
+        assertEquals(405, send(McpHttpTestSupport.newRequest("POST", "/mcp-oauth/jwks")).getStatus());
     }
 
     @Test

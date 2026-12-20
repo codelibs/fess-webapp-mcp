@@ -63,6 +63,9 @@ public class McpOAuthApiManager implements WebApiManager {
 
     static final String PATH_PREFIX = "/mcp-oauth/";
 
+    /** The empty key set named by {@code openid-configuration}. */
+    static final String JWKS = "jwks";
+
     static final int MAX_QUERY_LENGTH = 4096;
 
     static final int MAX_REGISTRATION_BYTES = 8192;
@@ -157,6 +160,12 @@ public class McpOAuthApiManager implements WebApiManager {
     // ----- client endpoints
 
     private void api(final String path, final HttpServletRequest request, final HttpServletResponse response) throws IOException {
+        if (JWKS.equals(path)) {
+            if (requireMethod("GET", request, response)) {
+                json(response, HttpServletResponse.SC_OK, Map.of("keys", List.of()));
+            }
+            return;
+        }
         final boolean registration = "register".equals(path);
         if (!registration && !"token".equals(path) && !"revoke".equals(path)) {
             response.setStatus(HttpServletResponse.SC_NOT_FOUND);
