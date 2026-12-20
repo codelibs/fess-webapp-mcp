@@ -17,7 +17,6 @@ package org.codelibs.fess.plugin.webapp.api.mcp;
 
 import java.io.IOException;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,7 +24,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Collectors;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -762,11 +760,7 @@ public class McpApiManager extends BaseApiManager {
      *         branch (it could only be derived from the caller-controlled {@code Host} header)
      */
     protected Set<String> getAllowedOrigins() {
-        final String value = getSystemProperty("mcp.allowed.origins", StringUtil.EMPTY);
-        if (StringUtil.isBlank(value)) {
-            return Collections.emptySet();
-        }
-        return Arrays.stream(value.split(",")).map(String::trim).filter(s -> !s.isEmpty()).collect(Collectors.toSet());
+        return OriginValidator.parseAllowedOrigins(getSystemProperty("mcp.allowed.origins", StringUtil.EMPTY));
     }
 
     /**

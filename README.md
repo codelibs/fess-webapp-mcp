@@ -455,7 +455,9 @@ browser-based MCP client must be named explicitly:
 mcp.allowed.origins=https://app.example.com
 ```
 
-Requests with no `Origin` at all — CLI tools, agent runtimes, `curl` — are unaffected. The server's own
+Requests with no `Origin` at all — CLI tools, agent runtimes, `curl` — are unaffected. Client registration of
+the [built-in authorization server](#built-in-authorization-server) (`/mcp-oauth/register`) follows the same
+list, so a web page cannot register a client unless its origin is in it. The server's own
 origin is deliberately not implied: it could only be derived from the caller-supplied `Host` header, which is
 exactly what a DNS-rebinding attacker controls.
 
