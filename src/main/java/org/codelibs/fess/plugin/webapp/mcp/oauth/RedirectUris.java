@@ -17,12 +17,15 @@ package org.codelibs.fess.plugin.webapp.mcp.oauth;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
- * The redirect URIs a dynamically registered client may use: {@code http} on a loopback host only, so an
- * authorization code can reach nothing but the computer of the person who approved it.
+ * The redirect URIs a dynamically registered client may use: {@code http} on a loopback host, where an
+ * authorization code can reach nothing but the computer of the person who approved it, and the {@code https} URIs
+ * the administrator lists.
  */
 public final class RedirectUris {
 
@@ -48,21 +51,76 @@ public final class RedirectUris {
      * Tests whether a redirect URI may be registered or requested.
      *
      * @param value the redirect URI
+     * @param allowed the listed {@code https} URIs, which have to be equal
+     * @return true for an {@code http} URI on a loopback host and for a listed URI
+     */
+    public static boolean isAllowed(final String value, final Set<String> allowed) {
+        return value != null && (isLoopback(value) || allowed.contains(value));
+    }
+
+    /**
+     * Tests whether a redirect URI leads to the computer of the user.
+     *
+     * @param value the redirect URI
      * @return true for an {@code http} URI on a loopback host
      */
-    public static boolean isAllowed(final String value) {
+    public static boolean isLoopback(final String value) {
         return parse(value) != null;
     }
 
     /**
-     * Tests a requested redirect URI against a registered one. Everything has to be equal except the port,
-     * which a native client picks when it starts listening (RFC 8252 section 7.3).
+     * Reads the list of {@code https} redirect URIs.
+     *
+     * @param value the comma-separated URIs, or null
+     * @param rejected receives each entry that is not a usable {@code https} URI
+     * @return the usable URIs
+     */
+    public static Set<String> parseAllowed(final String value, final Consumer<String> rejected) {
+        final Set<String> allowed = new LinkedHashSet<>();
+        for (final String entry : value == null ? new String[0] : value.split(",")) {
+            final String uri = entry.trim();
+            if (uri.isEmpty()) {
+                continue;
+            }
+            if (isHttps(uri)) {
+                allowed.add(uri);
+            } else {
+                rejected.accept(uri);
+            }
+        }
+        return allowed;
+    }
+
+    private static boolean isHttps(final String value) {
+        if (!isPrintable(value)) {
+            return false;
+        }
+        try {
+            final URI uri = new URI(value);
+            return "https".equals(uri.getScheme()) && uri.getHost() != null && uri.getRawFragment() == null && uri.getRawUserInfo() == null;
+        } catch (final URISyntaxException e) {
+            return false;
+        }
+    }
+
+    // A URI is printable ASCII (RFC 3986), but java.net.URI also takes other characters, and one such as U+202E
+    // would reverse the address that the consent page shows.
+    private static boolean isPrintable(final String value) {
+        return value.length() <= MAX_LENGTH && value.chars().allMatch(c -> c > 0x20 && c < 0x7f);
+    }
+
+    /**
+     * Tests a requested redirect URI against a registered one. Everything has to be equal except the port of a
+     * loopback URI, which a native client picks when it starts listening (RFC 8252 section 7.3).
      *
      * @param registered a registered redirect URI
      * @param requested the redirect URI of the request
-     * @return true when only the port differs, if anything
+     * @return true when only the port of a loopback URI differs, if anything
      */
     public static boolean matches(final String registered, final String requested) {
+        if (registered.equals(requested)) {
+            return true;
+        }
         final URI expected = parse(registered);
         final URI actual = parse(requested);
         return expected != null && actual != null && expected.getHost().equals(actual.getHost())
@@ -71,9 +129,7 @@ public final class RedirectUris {
     }
 
     private static URI parse(final String value) {
-        // A URI is printable ASCII (RFC 3986), but java.net.URI also takes other characters, and one such as U+202E
-        // would reverse the address that the consent page shows.
-        if (value == null || value.length() > MAX_LENGTH || !value.chars().allMatch(c -> c > 0x20 && c < 0x7f)) {
+        if (value == null || !isPrintable(value)) {
             return null;
         }
         try {

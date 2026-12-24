@@ -189,13 +189,13 @@ public class McpOAuthApiManager implements WebApiManager {
             response.setHeader("Retry-After", String.valueOf(limiter.getRetryAfterSeconds()));
             throw new OAuthException(TOO_MANY_REQUESTS, "temporarily_unavailable", "Too many requests.");
         }
+        final OAuthServerConfig config = getOAuthServer().getConfig().orElseThrow();
         if (registration) {
             requireContentType(request, "application/json");
-            json(response, HttpServletResponse.SC_CREATED, getOAuthServer().getService().register(readJson(request)));
+            json(response, HttpServletResponse.SC_CREATED, getOAuthServer().getService().register(readJson(request), config));
             return;
         }
         final Map<String, String> form = form(request);
-        final OAuthServerConfig config = getOAuthServer().getConfig().orElseThrow();
         if ("token".equals(path)) {
             json(response, HttpServletResponse.SC_OK, getOAuthServer().getService().token(form, config));
         } else {
@@ -319,7 +319,7 @@ public class McpOAuthApiManager implements WebApiManager {
         }
         final OAuthService service = getOAuthServer().getService();
         final Map<String, String> params = singleValued(request);
-        final OAuthService.Client client = service.requireClient(params);
+        final OAuthService.Client client = service.requireClient(params, config);
         final OAuthService.AuthorizationRequest authorization;
         try {
             authorization = service.parseAuthorization(client, params, config);
@@ -350,8 +350,9 @@ public class McpOAuthApiManager implements WebApiManager {
             throw new OAuthException(TOO_MANY_REQUESTS, "temporarily_unavailable", "Too many requests.");
         }
         final String consentId = service.createConsent(authorization, owner, request.getSession().getId());
-        page(response, HttpServletResponse.SC_OK, pages(request).consent(config.issuer() + PATH_PREFIX + "consent", consentId,
-                user.getUserId(), client, authorization.redirectUri()),
+        page(response, HttpServletResponse.SC_OK,
+                pages(request).consent(config.issuer() + PATH_PREFIX + "consent", config.issuer() + PATH_PREFIX + "grants", consentId,
+                        user.getUserId(), client, authorization.redirectUri()),
                 OAuthPages.contentSecurityPolicy(config.issuer(), authorization.redirectUri()));
     }
 
@@ -496,8 +497,7 @@ public class McpOAuthApiManager implements WebApiManager {
 
     private static void page(final HttpServletResponse response, final int status, final String html, final String policy)
             throws IOException {
-        response.setHeader("Content-Security-Policy",
-                policy != null ? policy : "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+        response.setHeader("Content-Security-Policy", policy != null ? policy : OAuthPages.MESSAGE_POLICY);
         response.setHeader("X-Frame-Options", "DENY");
         // no-referrer would make the Origin of the form post "null".
         response.setHeader("Referrer-Policy", "same-origin");

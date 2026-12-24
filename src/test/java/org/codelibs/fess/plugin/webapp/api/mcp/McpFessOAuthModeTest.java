@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import org.codelibs.core.misc.Pair;
 import org.codelibs.fess.plugin.webapp.mcp.auth.FessOAuthAuthenticator;
@@ -58,7 +59,7 @@ public class McpFessOAuthModeTest {
 
         @Override
         public Optional<OAuthServerConfig> getConfig() {
-            return Optional.ofNullable(issuer).map(i -> new OAuthServerConfig(i, 3600, 604800, 28800));
+            return Optional.ofNullable(issuer).map(i -> new OAuthServerConfig(i, 3600, 604800, 28800, Set.of()));
         }
     };
 
