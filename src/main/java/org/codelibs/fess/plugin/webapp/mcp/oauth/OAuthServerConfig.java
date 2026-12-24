@@ -19,6 +19,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * The settings of the built-in authorization server. Every URL it publishes is built from {@code issuer};
@@ -28,8 +29,9 @@ import java.util.Optional;
  * @param accessTokenTtl seconds an access token lives
  * @param grantTtl seconds a grant of a local user lives
  * @param externalGrantTtl seconds a grant of any other user lives
+ * @param allowedRedirectUris the {@code https} redirect URIs that may be registered besides loopback ones
  */
-public record OAuthServerConfig(String issuer, long accessTokenTtl, long grantTtl, long externalGrantTtl) {
+public record OAuthServerConfig(String issuer, long accessTokenTtl, long grantTtl, long externalGrantTtl, Set<String> allowedRedirectUris) {
 
     /**
      * Returns the issuer without a trailing slash, or empty when it cannot be used: it has to be an

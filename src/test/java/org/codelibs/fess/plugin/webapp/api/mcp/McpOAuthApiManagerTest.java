@@ -22,7 +22,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -99,6 +102,8 @@ public class McpOAuthApiManagerTest {
 
         Set<String> allowedOrigins = Set.of();
 
+        Set<String> allowedRedirectUris = Set.of();
+
         FessUserBean loginUser;
 
         boolean admin;
@@ -134,7 +139,7 @@ public class McpOAuthApiManagerTest {
 
                 @Override
                 public Optional<OAuthServerConfig> getConfig() {
-                    return Optional.ofNullable(issuer).map(i -> new OAuthServerConfig(i, 3600, 604800, 28800));
+                    return Optional.ofNullable(issuer).map(i -> new OAuthServerConfig(i, 3600, 604800, 28800, allowedRedirectUris));
                 }
             };
         }
@@ -381,6 +386,58 @@ public class McpOAuthApiManagerTest {
         response = send(consent);
         assertEquals(303, response.getStatus(), McpHttpTestSupport.bodyOf(response));
         assertTrue(response.getHeader("Location").startsWith("http://127.0.0.1:5000/cb?code=fmcp_ac_"));
+    }
+
+    @Test
+    public void testConsentForAWebClientNamesTheServiceThatReceivesTheDocuments() {
+        final String redirectUri = "https://claude.ai/api/mcp/auth_callback";
+        manager.allowedRedirectUris = Set.of(redirectUri);
+        manager.body = "{\"redirect_uris\":[\"" + redirectUri + "\"],\"client_name\":\"Claude\"}";
+        final MockletHttpServletRequestImpl registration = McpHttpTestSupport.newRequest("POST", "/mcp-oauth/register");
+        registration.setContentType("application/json");
+        final MockletHttpServletResponseImpl registered = send(registration);
+        assertEquals(201, registered.getStatus());
+        final String clientId = (String) Json.parseObject(McpHttpTestSupport.bodyOf(registered)).get("client_id");
+
+        manager.loginUser = user(FessUser.PermissionState.RESOLVED);
+        final Map<String, String> params = Map.of("client_id", clientId, "redirect_uri", redirectUri);
+        MockletHttpServletResponseImpl response = send(authorizeRequest(params));
+        assertEquals(200, response.getStatus());
+        final String html = McpHttpTestSupport.bodyOf(response);
+        assertTrue(Pattern.compile("<strong>[^<]* claude\\.ai[, ][^<]*</strong>").matcher(html).find(), html);
+        assertTrue(Pattern.compile("<h1>[^<]*claude\\.ai [^<]*</h1>").matcher(html).find(), html);
+        assertTrue(html.contains("href=\"" + ISSUER + "/mcp-oauth/grants\""), html);
+        assertStyleAllowed(response);
+        final String policy = response.getHeader("Content-Security-Policy");
+        assertTrue(policy.endsWith("form-action 'self' https://fess.example.com https://claude.ai"), policy);
+
+        // Taking the URI off the list closes it to a client that is already registered, without a redirect to it.
+        manager.allowedRedirectUris = Set.of();
+        response = send(authorizeRequest(params));
+        assertEquals(400, response.getStatus());
+        assertNull(response.getHeader("Location"));
+        assertStyleAllowed(response);
+
+        final String loopback = register();
+        response = send(authorizeRequest(Map.of("client_id", loopback)));
+        assertEquals(200, response.getStatus());
+        assertFalse(McpHttpTestSupport.bodyOf(response).contains("<strong>"));
+    }
+
+    /** The policy blocks an inline style unless it names the hash of exactly that style. */
+    private static void assertStyleAllowed(final MockletHttpServletResponseImpl response) {
+        final String html = McpHttpTestSupport.bodyOf(response);
+        final String style = html.substring(html.indexOf("<style>") + 7, html.indexOf("</style>"));
+        final String policy = response.getHeader("Content-Security-Policy");
+        assertTrue(policy.contains("style-src 'sha256-" + sha256(style) + "'"), policy);
+    }
+
+    private static String sha256(final String value) {
+        try {
+            return Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (final NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Test

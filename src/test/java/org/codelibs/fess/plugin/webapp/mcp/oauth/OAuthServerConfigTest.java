@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -47,7 +48,7 @@ public class OAuthServerConfigTest {
 
     @Test
     public void testResourceIgnoresOnlySchemeAndHostCase() {
-        final OAuthServerConfig config = new OAuthServerConfig("https://fess.example.com/fess", 1, 1, 1);
+        final OAuthServerConfig config = new OAuthServerConfig("https://fess.example.com/fess", 1, 1, 1, Set.of());
         assertTrue(config.isResource("https://fess.example.com/fess/mcp"));
         assertTrue(config.isResource("HTTPS://FESS.example.com/fess/mcp"));
         for (final String value : List.of("https://fess.example.com/fess/MCP", "https://fess.example.com/fess/mcp/",
