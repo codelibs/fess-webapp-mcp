@@ -299,12 +299,13 @@ A `search` result carries more than the hits, and a client that ignores the rest
 - **`total` is how many documents matched**, and `total_relation` says whether that number is exact
   (`EQUAL_TO`) or a floor the search engine stopped counting at (`GREATER_THAN_OR_EQUAL_TO`).
 - **`has_more`** says whether another page exists after this one. Page with `start` (or `offset`).
-- **`fusion_offset` keeps deep pages exact when rank fusion is on.** With server-side rank fusion
-  (`rank.fusion.engine.enabled=false` and a vector searcher registered) the pages from the middle of the fusion
-  window on are cut from a list that is `fusion_offset` documents longer than the keyword results. Send the value
-  of the previous response back as `fusion_offset` with every request whose `start` is above 0; without it a deep
-  page skips or repeats up to that many documents. It is 0 when the results were not fused, and an unneeded
-  `fusion_offset` is harmless there.
+- **`fusion_offset` keeps deep pages exact when rank fusion is on.** When Fess itself fuses the results with a
+  vector searcher registered (on Fess 15.11, `rank.fusion.mode=legacy`, or a search that `hybrid` or `fusion`
+  cannot fuse in the search engine; on 15.10 and earlier, `rank.fusion.engine.enabled=false`) the pages from
+  the middle of the fusion window on are cut from a list that is `fusion_offset` documents longer than the
+  keyword results. Send the value of the previous response back as `fusion_offset` with every request whose
+  `start` is above 0; without it a deep page skips or repeats up to that many documents. It is 0 when the
+  results were not fused, and an unneeded `fusion_offset` is harmless there.
 - **`collapsed` says you may not be able to reach `total`.** Fess's `result.collapsed` setting — `true` (that is, `minhash`) in
   the shipped `system.properties` — folds near-duplicate results *after* the count is taken, so with it on,
   fewer than `total` items are obtainable however far you page. Measured on a corpus of 30 near-identical
