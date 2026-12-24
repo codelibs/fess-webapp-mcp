@@ -19,6 +19,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 
 import org.apache.logging.log4j.LogManager;
@@ -49,7 +50,13 @@ public class OAuthServer {
     /** The system property that holds the issuer. */
     public static final String ISSUER_PROPERTY = "mcp.oauth.server.issuer";
 
+    /** The system property that lists the {@code https} redirect URIs of web-hosted clients. */
+    public static final String ALLOWED_REDIRECT_URIS_PROPERTY = "mcp.oauth.server.allowed.redirect.uris";
+
     private static final int CLEANUP_INTERVAL_SECONDS = 600;
+
+    /** The value whose unusable entries were logged last; the settings are read on every request. */
+    private volatile String checkedRedirectUris;
 
     private final OAuthService service = new OAuthService(new OpenSearchOAuthStore(), this::findLocalUser,
             () -> ComponentUtil.getFessConfig().getPasswordChangedCheckIntervalAsInteger() * 1000L, System::currentTimeMillis,
@@ -92,7 +99,18 @@ public class OAuthServer {
         return OAuthServerConfig.normalizeIssuer(fessConfig.getSystemProperty(ISSUER_PROPERTY, StringUtil.EMPTY))
                 .map(issuer -> new OAuthServerConfig(issuer, seconds(fessConfig, "mcp.oauth.server.access.token.ttl.seconds", 3600),
                         seconds(fessConfig, "mcp.oauth.server.grant.ttl.seconds", 604800),
-                        seconds(fessConfig, "mcp.oauth.server.external.grant.ttl.seconds", 28800)));
+                        seconds(fessConfig, "mcp.oauth.server.external.grant.ttl.seconds", 28800), allowedRedirectUris(fessConfig)));
+    }
+
+    private Set<String> allowedRedirectUris(final FessConfig fessConfig) {
+        final String value = fessConfig.getSystemProperty(ALLOWED_REDIRECT_URIS_PROPERTY, StringUtil.EMPTY);
+        final boolean changed = !value.equals(checkedRedirectUris);
+        checkedRedirectUris = value;
+        return RedirectUris.parseAllowed(value, uri -> {
+            if (changed) {
+                logger.warn("[MCP] Ignored an entry of {} that is not an https URL. entry={}", ALLOWED_REDIRECT_URIS_PROPERTY, uri);
+            }
+        });
     }
 
     private static long seconds(final FessConfig fessConfig, final String key, final int defaultValue) {

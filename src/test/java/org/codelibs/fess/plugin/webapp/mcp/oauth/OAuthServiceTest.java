@@ -32,6 +32,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -45,7 +46,7 @@ public class OAuthServiceTest {
 
     private final InMemoryOAuthStore store = new InMemoryOAuthStore();
 
-    private final OAuthServerConfig config = new OAuthServerConfig(ISSUER, 3600, 604800, 28800);
+    private final OAuthServerConfig config = new OAuthServerConfig(ISSUER, 3600, 604800, 28800, Set.of());
 
     private OAuthUser.LocalUser stored = new OAuthUser.LocalUser("doc1", 0L, List.of("r1"), List.of("g1"));
 
@@ -70,7 +71,8 @@ public class OAuthServiceTest {
     }
 
     private String register() {
-        return (String) service.register(Map.of("redirect_uris", List.of("http://127.0.0.1/cb"), "client_name", "test")).get("client_id");
+        return (String) service.register(Map.of("redirect_uris", List.of("http://127.0.0.1/cb"), "client_name", "test"), config)
+                .get("client_id");
     }
 
     private Map<String, String> authorizeParams(final String clientId) {
@@ -86,7 +88,7 @@ public class OAuthServiceTest {
     }
 
     private String consent(final String clientId, final OAuthUser user, final String session) {
-        final OAuthService.Client client = service.requireClient(authorizeParams(clientId));
+        final OAuthService.Client client = service.requireClient(authorizeParams(clientId), config);
         return service.createConsent(service.parseAuthorization(client, authorizeParams(clientId), config), user, session);
     }
 
@@ -133,7 +135,7 @@ public class OAuthServiceTest {
                 Map.of("redirect_uris", List.of("http://127.0.0.1/cb", "https://evil.example/cb")),
                 Map.of("redirect_uris", List.of("http://127.0.0.1/1", "http://127.0.0.1/2", "http://127.0.0.1/3", "http://127.0.0.1/4",
                         "http://127.0.0.1/5", "http://127.0.0.1/6")))) {
-            assertEquals("invalid_redirect_uri", errorOf(() -> service.register(metadata)), metadata.toString());
+            assertEquals("invalid_redirect_uri", errorOf(() -> service.register(metadata, config)), metadata.toString());
         }
         final List<String> uris = List.of("http://127.0.0.1/cb");
         for (final Map<String, Object> extra : List.<Map<String, Object>> of(Map.of("token_endpoint_auth_method", "client_secret_post"),
@@ -141,9 +143,38 @@ public class OAuthServiceTest {
                 Map.of("jwks_uri", "https://evil.example/jwks"), Map.of("software_statement", "x"), Map.of("client_name", 1))) {
             final Map<String, Object> metadata = new LinkedHashMap<>(extra);
             metadata.put("redirect_uris", uris);
-            assertEquals("invalid_client_metadata", errorOf(() -> service.register(metadata)), extra.toString());
+            assertEquals("invalid_client_metadata", errorOf(() -> service.register(metadata, config)), extra.toString());
         }
         assertTrue(store.docs.isEmpty());
+    }
+
+    @Test
+    public void testAWebClientRegistersOnlyWithListedUris() {
+        final String listed = "https://claude.ai/api/mcp/auth_callback";
+        final OAuthServerConfig web = new OAuthServerConfig(ISSUER, 3600, 604800, 28800, Set.of(listed));
+        assertEquals("invalid_redirect_uri",
+                errorOf(() -> service.register(Map.of("redirect_uris", List.of(listed, "https://evil.example/cb")), web)));
+        final Object clientId = service.register(Map.of("redirect_uris", List.of(listed, "http://127.0.0.1/cb")), web).get("client_id");
+
+        final Map<String, String> params = authorizeParams((String) clientId);
+        assertEquals(clientId, service.requireClient(params, web).clientId());
+        params.put("redirect_uri", listed);
+        assertEquals(clientId, service.requireClient(params, web).clientId());
+        final OAuthService.AuthorizationRequest request = service.parseAuthorization(service.requireClient(params, web), params, web);
+        final Map<String, String> answer = query(service.decide(service.createConsent(request, local, "sid"), true, local, "sid", web));
+        assertEquals("s 1&x", answer.get("state"));
+        assertEquals(ISSUER, answer.get("iss"));
+        final Map<String, String> form = codeForm((String) clientId, answer.get("code"));
+        form.put("redirect_uri", listed);
+        assertTrue(service.token(form, web).containsKey("access_token"));
+
+        // No longer listed: neither a new request nor a consent page that is still open.
+        assertEquals("invalid_request", errorOf(() -> service.requireClient(params, config)));
+        for (final boolean allow : new boolean[] { true, false }) {
+            final String open = service.createConsent(request, local, "sid");
+            assertEquals("invalid_request", errorOf(() -> service.decide(open, allow, local, "sid", config)));
+        }
+        assertEquals(0, store.count(Map.of("type", "consent")));
     }
 
     @Test
@@ -170,7 +201,7 @@ public class OAuthServiceTest {
     @Test
     public void testAClientIsKeptFromEvictionOnlyOnceItHasTokens() {
         final String consented = register();
-        final OAuthService.Client client = service.requireClient(authorizeParams(consented));
+        final OAuthService.Client client = service.requireClient(authorizeParams(consented), config);
         service.decide(service.createConsent(service.parseAuthorization(client, authorizeParams(consented), config), local, "sid"), true,
                 local, "sid", config);
         assertEquals(1, store.count(Map.of("type", "client", "authorized", false)));
@@ -215,7 +246,7 @@ public class OAuthServiceTest {
         final OAuthService audited = new OAuthService(store, name -> Optional.ofNullable(stored), () -> 0L, () -> now, (action,
                 params) -> records.add(action + " " + params.get("user") + " " + params.get("client_id") + " " + params.get("reason")));
         final String clientId = register();
-        final OAuthService.Client client = audited.requireClient(authorizeParams(clientId));
+        final OAuthService.Client client = audited.requireClient(authorizeParams(clientId), config);
         final String code = query(
                 audited.decide(audited.createConsent(audited.parseAuthorization(client, authorizeParams(clientId), config), local, "sid"),
                         true, local, "sid", config)).get("code");
@@ -236,15 +267,15 @@ public class OAuthServiceTest {
     @Test
     public void testUnknownClientOrRedirectUriIsNotRedirected() {
         final String clientId = register();
-        assertEquals("invalid_client", errorOf(() -> service.requireClient(authorizeParams("nope"))));
+        assertEquals("invalid_client", errorOf(() -> service.requireClient(authorizeParams("nope"), config)));
         final Map<String, String> params = authorizeParams(clientId);
         params.put("redirect_uri", "http://127.0.0.1:5000/other");
-        assertEquals("invalid_request", errorOf(() -> service.requireClient(params)));
+        assertEquals("invalid_request", errorOf(() -> service.requireClient(params, config)));
     }
 
     @Test
     public void testAuthorizationParametersAreRequired() {
-        final OAuthService.Client client = service.requireClient(authorizeParams(register()));
+        final OAuthService.Client client = service.requireClient(authorizeParams(register()), config);
         for (final Map.Entry<String, String> bad : List.of(Map.entry("response_type", "token"), Map.entry("code_challenge_method", "plain"),
                 Map.entry("code_challenge", "short"), Map.entry("resource", "https://evil.example/mcp"),
                 Map.entry("state", "x".repeat(513)))) {
@@ -376,7 +407,7 @@ public class OAuthServiceTest {
         assertUnusable(tokens.get("refresh_token"));
         assertUnusable("fmcp_at_forged");
         assertUnusable(null);
-        final OAuthServerConfig moved = new OAuthServerConfig("https://other.example.com", 3600, 604800, 28800);
+        final OAuthServerConfig moved = new OAuthServerConfig("https://other.example.com", 3600, 604800, 28800, Set.of());
         assertEquals("invalid_token", errorOf(() -> service.authenticate((String) tokens.get("access_token"), moved)));
         now += 3600_000L;
         assertUnusable(tokens.get("access_token"));
@@ -479,8 +510,8 @@ public class OAuthServiceTest {
             }
         };
         final OAuthService racing = new OAuthService(stale, name -> Optional.ofNullable(stored), () -> 0L, () -> now);
-        final String clientId = (String) racing.register(Map.of("redirect_uris", List.of("http://127.0.0.1/cb"))).get("client_id");
-        final OAuthService.Client client = racing.requireClient(authorizeParams(clientId));
+        final String clientId = (String) racing.register(Map.of("redirect_uris", List.of("http://127.0.0.1/cb")), config).get("client_id");
+        final OAuthService.Client client = racing.requireClient(authorizeParams(clientId), config);
         final String consentId = racing.createConsent(racing.parseAuthorization(client, authorizeParams(clientId), config), local, "sid");
         final String code = query(racing.decide(consentId, true, local, "sid", config)).get("code");
         assertEquals("invalid_request", errorOf(() -> racing.decide(consentId, true, local, "sid", config)));
@@ -493,7 +524,7 @@ public class OAuthServiceTest {
     @Test
     public void testOnlyAnExplicitS256ChallengeIsAccepted() {
         final String clientId = register();
-        final OAuthService.Client client = service.requireClient(authorizeParams(clientId));
+        final OAuthService.Client client = service.requireClient(authorizeParams(clientId), config);
         final Map<String, String> params = new HashMap<>(authorizeParams(clientId));
         params.remove("code_challenge_method");
         assertEquals("invalid_request", errorOf(() -> service.parseAuthorization(client, params, config)));

@@ -178,13 +178,16 @@ public class OAuthService {
      * Registers a public client (RFC 7591) and returns the registration response.
      *
      * @param metadata the client metadata
+     * @param config the server settings
      * @return the registration response
      */
-    public Map<String, Object> register(final Map<String, Object> metadata) {
+    public Map<String, Object> register(final Map<String, Object> metadata, final OAuthServerConfig config) {
         final List<String> redirectUris = strings(metadata.get("redirect_uris"));
         if (redirectUris == null || redirectUris.isEmpty() || redirectUris.size() > MAX_REDIRECT_URIS
-                || !redirectUris.stream().allMatch(RedirectUris::isAllowed)) {
-            throw new OAuthException("invalid_redirect_uri", "redirect_uris must be 1 to 5 http URLs on 127.0.0.1, [::1] or localhost.");
+                || !redirectUris.stream().allMatch(uri -> RedirectUris.isAllowed(uri, config.allowedRedirectUris()))) {
+            throw new OAuthException("invalid_redirect_uri",
+                    "redirect_uris must be 1 to 5 URLs, each http on 127.0.0.1, [::1] or localhost, or listed in "
+                            + "mcp.oauth.server.allowed.redirect.uris.");
         }
         final Object authMethod = metadata.get("token_endpoint_auth_method");
         if (authMethod != null && !"none".equals(authMethod)) {
@@ -299,13 +302,16 @@ public class OAuthService {
      * be redirected, because the redirect URI is not yet trusted.
      *
      * @param params the request parameters
+     * @param config the server settings
      * @return the client
      */
-    public Client requireClient(final Map<String, String> params) {
+    public Client requireClient(final Map<String, String> params, final OAuthServerConfig config) {
         final Client client = findClient(params.get(CLIENT_ID))
                 .orElseThrow(() -> new OAuthException("invalid_client", "Unknown client_id. Sign in again from your MCP client."));
         final String redirectUri = params.get("redirect_uri");
-        if (client.redirectUris().stream().noneMatch(registered -> RedirectUris.matches(registered, redirectUri))) {
+        // The list may have changed since the registration.
+        if (!RedirectUris.isAllowed(redirectUri, config.allowedRedirectUris())
+                || client.redirectUris().stream().noneMatch(registered -> RedirectUris.matches(registered, redirectUri))) {
             throw new OAuthException("invalid_request", "redirect_uri is not registered for this client.");
         }
         return client;
@@ -385,7 +391,7 @@ public class OAuthService {
     public String decide(final String consentId, final boolean allow, final OAuthUser user, final String sessionId,
             final OAuthServerConfig config) {
         final long now = clock.getAsLong();
-        final OAuthException expired = new OAuthException("invalid_request", "This request has expired. Start again from your MCP client.");
+        final OAuthException expired = new OAuthException("invalid_request", "error.retry");
         if (consentId == null) {
             throw expired;
         }
@@ -401,6 +407,10 @@ public class OAuthService {
         store.delete("consent:" + hash);
 
         final String redirectUri = string(consent, "redirect_uri");
+        if (!RedirectUris.isAllowed(redirectUri, config.allowedRedirectUris())) {
+            // Taken off the list while the page was open.
+            throw expired;
+        }
         final String state = string(consent, "state");
         if (!allow) {
             return errorRedirect(redirectUri, state, new OAuthException("access_denied", "The user denied the request."), config);

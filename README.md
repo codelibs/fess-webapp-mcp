@@ -398,8 +398,44 @@ The issuer is the public base URL of Fess, including a context path. It must be 
   |---|---|
   | `/.well-known/oauth-authorization-server/fess` | `/fess/.well-known/oauth-authorization-server` |
   | `/.well-known/oauth-protected-resource/fess/mcp` | `/fess/.well-known/oauth-protected-resource/mcp` |
-- **Only clients that receive the redirect on the user's computer** (`http://127.0.0.1`, `http://[::1]`,
-  `http://localhost`) can register: command-line and desktop clients, not web-hosted connectors.
+- **By default only clients that receive the redirect on the user's computer** (`http://127.0.0.1`, `http://[::1]`,
+  `http://localhost`) can register: command-line and desktop clients. For claude.ai and ChatGPT, see
+  [Web-hosted clients](#web-hosted-clients).
+
+#### Web-hosted clients
+
+claude.ai (also the custom connectors of Claude Desktop and the mobile apps) and ChatGPT connect to Fess from their
+own servers. List the redirect URI of each service that may connect:
+
+```
+mcp.oauth.server.allowed.redirect.uris=https://claude.ai/api/mcp/auth_callback,https://chatgpt.com/connector_platform_oauth_redirect
+```
+
+An entry has to be the exact `https` URL; there are no wildcards. The list is blank by default, because **the search
+results and document text a user asks for are sent to that service**. The consent page says so and names the host.
+
+Then register `https://fess.example.com/mcp` in the service, and each user signs in to Fess once:
+
+- **Claude**: add a custom connector with that URL. On Team and Enterprise plans an owner adds it for the organization.
+- **ChatGPT** (Experimental): add a custom MCP server with that URL and OAuth. ChatGPT offers this on Business,
+  Enterprise, and Edu workspaces. If its management page shows another redirect URI, list that one. Please report
+  anything that does not work in [Issues](https://github.com/codelibs/fess-webapp-mcp/issues).
+
+These services need a public `https` URL on port 443, but not all of Fess. Only these paths have to be reachable from
+them; the sign-in and consent pages are opened by the user's browser and can stay on your network:
+
+- `/mcp`
+- `/mcp-oauth/register`, `/mcp-oauth/token`, `/mcp-oauth/revoke`, `/mcp-oauth/jwks`
+- `/.well-known/oauth-protected-resource` (and below), `/.well-known/oauth-authorization-server`,
+  `/.well-known/openid-configuration`
+
+Tell users to approve only a connection they started themselves: approving a link that somebody else sent could let that
+person search with their permissions. The consent page warns about this too.
+
+Taking a URI off the list stops new approvals at once. Grants that already exist last until they expire or are
+revoked.
+
+#### Lifetime of access
 
 **How long access lasts.** Access tokens live for 1 hour and are refreshed by the client. A grant ends after 7 days
 for a local user and 8 hours for any other user. A local user's grant also ends when the password, roles, or
@@ -419,7 +455,8 @@ Fess, or switching `mcp.auth.mode` away and back, does not revoke them. The page
 | `mcp.oauth.server.issuer` | *(blank)* | Public base URL of Fess. Required for `fess_oauth`. `mcp.oauth.issuer` belongs to `oauth` mode. |
 | `mcp.oauth.server.access.token.ttl.seconds` | `3600` | Lifetime of an access token. |
 | `mcp.oauth.server.grant.ttl.seconds` | `604800` | Lifetime of a grant of a local user. |
-| `mcp.oauth.server.external.grant.ttl.seconds` | `28800` | Lifetime of a grant of an LDAP or SSO user. |
+| `mcp.oauth.server.external.grant.ttl.seconds` | `28800` | Lifetime of a grant of an LDAP or SSO user. Users sign in again when it ends, so with the default about once a working day. |
+| `mcp.oauth.server.allowed.redirect.uris` | *(blank)* | Comma-separated `https` redirect URIs that web-hosted clients may use. See [Web-hosted clients](#web-hosted-clients). |
 
 Endpoints: `/.well-known/oauth-authorization-server` (also served as `openid-configuration`, with the fields
 OpenID Connect Discovery requires and an empty key set at `/mcp-oauth/jwks`; no ID tokens are issued),
