@@ -371,6 +371,9 @@ configuration edit, without a restart — see [When the OAuth configuration is n
 
 ### Built-in authorization server
 
+On Fess 15.10 this mode needs version 15.10.1 of the plugin or later. Version 15.10.0 does not know `fess_oauth` and
+serves `/mcp` anonymously.
+
 With `mcp.auth.mode=fess_oauth`, Fess itself is the OAuth authorization server: an MCP client registers, opens a
 browser, the user signs in to Fess (password, LDAP, or the configured SSO) and approves, and the client then
 searches with that user's permissions. Two settings in `system.properties` turn it on:

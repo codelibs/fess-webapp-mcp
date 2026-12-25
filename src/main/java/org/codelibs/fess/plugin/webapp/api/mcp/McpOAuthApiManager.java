@@ -44,6 +44,7 @@ import org.codelibs.fess.plugin.webapp.mcp.oauth.OAuthService;
 import org.codelibs.fess.plugin.webapp.mcp.oauth.OAuthTokens;
 import org.codelibs.fess.plugin.webapp.mcp.oauth.OAuthUser;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpError;
+import org.codelibs.fess.session.SessionDataSerializer;
 import org.codelibs.fess.util.ComponentUtil;
 
 import jakarta.annotation.PostConstruct;
@@ -111,19 +112,6 @@ public class McpOAuthApiManager implements WebApiManager {
     @Override
     public boolean matches(final HttpServletRequest request) {
         return request.getServletPath().startsWith(PATH_PREFIX);
-    }
-
-    /**
-     * Keeps a login session that must change its password on these paths, where the pages that grant access check it
-     * themselves and explain what to do. The client endpoints (register, token and revoke) do not use the session.
-     * <p>
-     * This implements a method that Fess core added to {@link WebApiManager}; it has no {@code @Override} so that the
-     * plugin also builds against a core that does not declare it.
-     *
-     * @return true
-     */
-    public boolean isPasswordChangeRequirementHandled() {
-        return true;
     }
 
     @Override
@@ -356,13 +344,21 @@ public class McpOAuthApiManager implements WebApiManager {
                 OAuthPages.contentSecurityPolicy(config.issuer(), authorization.redirectUri()));
     }
 
+    /**
+     * Tells whether the login page is still asking for a new password. Fess 15.10 keeps that only in this attribute.
+     */
+    private static boolean isPasswordChangeRequired(final HttpServletRequest request) {
+        final HttpSession session = request.getSession(false);
+        return session != null && session.getAttribute(SessionDataSerializer.INVALID_OLD_PASSWORD) != null;
+    }
+
     /** Shows why a logged-in user cannot grant access now, and returns false, or returns true. */
     private boolean canGrant(final HttpServletRequest request, final HttpServletResponse response, final FessUserBean user,
             final OAuthServerConfig config) throws IOException {
-        if (user.isPasswordChangeRequired()) {
-            // Fess enforces the change in its own actions only, which these paths are not.
+        if (isPasswordChangeRequired(request)) {
+            // Not a link to /login/: Fess 15.10 forgets there that it asked for a new password.
             page(response, HttpServletResponse.SC_FORBIDDEN,
-                    pages(request).error("error.passwordChange", config.issuer() + "/login/", "error.passwordChange.link"), null);
+                    pages(request).error("error.passwordChange", config.issuer() + "/logout/", "error.passwordChange.link"), null);
             return false;
         }
         // Permissions that are still loading would lack the denying ones too.
@@ -410,9 +406,9 @@ public class McpOAuthApiManager implements WebApiManager {
             redirect(response, HttpServletResponse.SC_FOUND, config.issuer() + "/sso/");
             return;
         }
-        if (user.isPasswordChangeRequired()) {
+        if (isPasswordChangeRequired(request)) {
             page(response, HttpServletResponse.SC_FORBIDDEN,
-                    pages(request).error("error.passwordChange", config.issuer() + "/login/", "error.passwordChange.link"), null);
+                    pages(request).error("error.passwordChange", config.issuer() + "/logout/", "error.passwordChange.link"), null);
             return;
         }
         final OAuthService service = getOAuthServer().getService();

@@ -34,6 +34,7 @@ import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.codelibs.fess.session.SessionDataSerializer;
 import org.codelibs.fess.entity.FessUser;
 import org.codelibs.fess.mylasta.action.FessUserBean;
 import org.codelibs.fess.plugin.webapp.mcp.json.Json;
@@ -443,8 +444,7 @@ public class McpOAuthApiManagerTest {
     public void testNoConsentBeforeThePasswordChangeOrThePermissions() {
         final String clientId = register();
         manager.loginUser = user(FessUser.PermissionState.RESOLVED);
-        manager.loginUser.setPasswordChangeRequired(true);
-        assertEquals(403, send(authorizeRequest(Map.of("client_id", clientId))).getStatus());
+        assertEquals(403, send(askedForPassword(authorizeRequest(Map.of("client_id", clientId)))).getStatus());
         for (final FessUser.PermissionState state : List.of(FessUser.PermissionState.PENDING, FessUser.PermissionState.FAILED)) {
             manager.loginUser = user(state);
             assertEquals(200, send(authorizeRequest(Map.of("client_id", clientId))).getStatus());
@@ -506,31 +506,29 @@ public class McpOAuthApiManagerTest {
         assertEquals(429, send(authorizeRequest(Map.of("client_id", clientId))).getStatus());
     }
 
-    @Test
-    public void testAHeldSessionReachesThePagesThatExplainThePasswordChange() {
-        assertTrue(manager.isPasswordChangeRequirementHandled());
+    /** What the login page of Fess 15.10 leaves in the session until the password is changed. */
+    private static MockletHttpServletRequestImpl askedForPassword(final MockletHttpServletRequestImpl request) {
+        request.getSession().setAttribute(SessionDataSerializer.INVALID_OLD_PASSWORD, "admin");
+        return request;
     }
 
     @Test
     public void testAHeldSessionCanNeitherSeeNorRevokeGrants() {
         manager.loginUser = user(FessUser.PermissionState.RESOLVED);
-        manager.loginUser.setPasswordChangeRequired(true);
-        assertEquals(403, send(McpHttpTestSupport.newRequest("GET", "/mcp-oauth/grants")).getStatus());
+        assertEquals(403, send(askedForPassword(McpHttpTestSupport.newRequest("GET", "/mcp-oauth/grants"))).getStatus());
         final MockletHttpServletRequestImpl revoke = formRequest("/mcp-oauth/grants", Map.of("grant_id", "x", "csrf_token", "expected"));
         revoke.getSession().setAttribute("mcp.oauth.csrf", "expected");
-        assertEquals(403, send(revoke).getStatus());
+        assertEquals(403, send(askedForPassword(revoke)).getStatus());
     }
 
     @Test
     public void testAHeldSessionCanNotGiveConsent() {
         manager.loginUser = user(FessUser.PermissionState.RESOLVED);
-        manager.loginUser.setPasswordChangeRequired(true);
         final MockletHttpServletRequestImpl consent = formRequest("/mcp-oauth/consent", Map.of("consent_id", "x", "decision", "allow"));
         consent.addHeader("Origin", "https://fess.example.com");
-        consent.getSession();
-        final MockletHttpServletResponseImpl response = send(consent);
+        final MockletHttpServletResponseImpl response = send(askedForPassword(consent));
         assertEquals(403, response.getStatus());
-        assertTrue(McpHttpTestSupport.bodyOf(response).contains(ISSUER + "/login/"));
+        assertTrue(McpHttpTestSupport.bodyOf(response).contains("\"" + ISSUER + "/logout/\""));
     }
 
 }
