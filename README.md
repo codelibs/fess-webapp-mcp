@@ -348,24 +348,121 @@ permissions drive role-based filtering of search results, exactly as they do in 
 | `none` (default) | none | Every caller is anonymous and gets Fess's configured guest roles. Kept as the default for backward compatibility. |
 | `fess_token` | `Authorization: Bearer <fess-access-token>` | Uses Fess's own access tokens, managed under **Administration > Access Token**. |
 | `oauth` | `Authorization: Bearer <JWT>` | RFC 6750 bearer JWT verified against an external authorization server, with RFC 9728 protected-resource metadata. See [OAuth 2.1 reference](#oauth-21-reference). |
+| `fess_oauth` | `Authorization: Bearer <token>` | OAuth with no external server: users sign in to Fess and approve the client. See [Built-in authorization server](#built-in-authorization-server). |
 
 **The default is unauthenticated.** The MCP transport specification says a server SHOULD authenticate every
 connection; this one does not out of the box, so that an existing Fess deployment keeps working after the
 plugin is installed. The endpoint logs a WARN whenever it resolves to unauthenticated behaviour. For any
-deployment reachable beyond a trusted network, set `mcp.auth.mode` to `fess_token` or `oauth`.
+deployment reachable beyond a trusted network, set `mcp.auth.mode` to `fess_token`, `oauth`, or `fess_oauth`. A
+value that is none of these or `none` makes `/mcp` answer 503.
 
 **`none` honours `login.required`.** When Fess requires a login to search (`login.required=true`, **Login
 Required** on the General settings page), the search pages send an anonymous visitor to the login page and
 `/api/v2` answers 401 `auth_required`. `/mcp` in `none` mode refuses the same caller with HTTP 403 and a
 JSON-RPC `-32600` error naming both settings, for every method including `server/discover`. A request that
-carries a Fess login session is served. `fess_token` and `oauth` authenticate the caller themselves, so a
-valid credential is accepted regardless of `login.required`. A site that requires a login and wants MCP
-clients must therefore use one of those two modes.
+carries a Fess login session is served. `fess_token`, `oauth`, and `fess_oauth` authenticate the caller themselves,
+so a valid credential is accepted regardless of `login.required`. A site that requires a login and wants MCP
+clients must therefore use one of those three modes.
 
 An `oauth` configuration that is missing a required key **falls back to `none` rather than failing hard**,
 which means the endpoint silently starts serving anonymous callers. That fallback is logged at ERROR naming
 the missing keys. Because Fess re-reads its properties on a live server, this can happen minutes after a
 configuration edit, without a restart — see [When the OAuth configuration is not usable](#when-the-oauth-configuration-is-not-usable).
+
+### Built-in authorization server
+
+On Fess 15.10 this mode needs version 15.10.1 of the plugin or later. Version 15.10.0 does not know `fess_oauth` and
+serves `/mcp` anonymously.
+
+With `mcp.auth.mode=fess_oauth`, Fess itself is the OAuth authorization server: an MCP client registers, opens a
+browser, the user signs in to Fess (password, LDAP, or the configured SSO) and approves, and the client then
+searches with that user's permissions. Two settings in `system.properties` turn it on:
+
+```
+mcp.auth.mode=fess_oauth
+mcp.oauth.server.issuer=https://fess.example.com
+```
+
+The issuer is the public base URL of Fess, including a context path. It must be `https`; `http` is accepted for
+`localhost`, `127.0.0.1`, and `[::1]` only. Without a usable issuer every request is answered with 503. Then add
+`https://fess.example.com/mcp` to the client; no client ID or secret is needed.
+
+- **Enable it only after every node of a cluster runs this version of the plugin.** An older node treats
+  `fess_oauth` as an unknown mode and serves `/mcp` anonymously.
+- **Behind a reverse proxy**, set `rate.limit.trusted.proxies`, or all users share one rate limit. Also set
+  `session.cookie.secure=true`.
+- **Under a context path** (issuer `https://host/fess`), clients look for metadata at the root of the host, which
+  Fess cannot serve. Have the proxy forward both of these, or some clients cannot sign in:
+
+  | Request | Forward to |
+  |---|---|
+  | `/.well-known/oauth-authorization-server/fess` | `/fess/.well-known/oauth-authorization-server` |
+  | `/.well-known/oauth-protected-resource/fess/mcp` | `/fess/.well-known/oauth-protected-resource/mcp` |
+- **By default only clients that receive the redirect on the user's computer** (`http://127.0.0.1`, `http://[::1]`,
+  `http://localhost`) can register: command-line and desktop clients. For claude.ai and ChatGPT, see
+  [Web-hosted clients](#web-hosted-clients).
+
+#### Web-hosted clients
+
+claude.ai (also the custom connectors of Claude Desktop and the mobile apps) and ChatGPT connect to Fess from their
+own servers. List the redirect URI of each service that may connect:
+
+```
+mcp.oauth.server.allowed.redirect.uris=https://claude.ai/api/mcp/auth_callback,https://chatgpt.com/connector_platform_oauth_redirect
+```
+
+An entry has to be the exact `https` URL; there are no wildcards. The list is blank by default, because **the search
+results and document text a user asks for are sent to that service**. The consent page says so and names the host.
+
+Then register `https://fess.example.com/mcp` in the service, and each user signs in to Fess once:
+
+- **Claude**: add a custom connector with that URL. On Team and Enterprise plans an owner adds it for the organization.
+- **ChatGPT** (Experimental): add a custom MCP server with that URL and OAuth. ChatGPT offers this on Business,
+  Enterprise, and Edu workspaces. If its management page shows another redirect URI, list that one. Please report
+  anything that does not work in [Issues](https://github.com/codelibs/fess-webapp-mcp/issues).
+
+These services need a public `https` URL on port 443, but not all of Fess. Only these paths have to be reachable from
+them; the sign-in and consent pages are opened by the user's browser and can stay on your network:
+
+- `/mcp`
+- `/mcp-oauth/register`, `/mcp-oauth/token`, `/mcp-oauth/revoke`, `/mcp-oauth/jwks`
+- `/.well-known/oauth-protected-resource` (and below), `/.well-known/oauth-authorization-server`,
+  `/.well-known/openid-configuration`
+
+Tell users to approve only a connection they started themselves: approving a link that somebody else sent could let that
+person search with their permissions. The consent page warns about this too.
+
+Taking a URI off the list stops new approvals at once. Grants that already exist last until they expire or are
+revoked.
+
+#### Lifetime of access
+
+**How long access lasts.** Access tokens live for 1 hour and are refreshed by the client. A grant ends after 7 days
+for a local user and 8 hours for any other user. A local user's grant also ends when the password, roles, or
+groups change or the user is deleted: refresh is refused at once, and `/mcp` follows within
+`password.changed.check.interval` seconds (60 by default), as web sessions do. **For LDAP and SSO users the permissions are those of the sign-in**: disabling
+the account or signing out at the identity provider takes effect only when the grant expires.
+
+Each user keeps at most 50 grants; approving another client ends the oldest one. Registrations that nobody has
+approved are limited to 1000, and the oldest are dropped. Grants and revocations are written to the audit log
+(`MCP_OAUTH_GRANT`, `MCP_OAUTH_REVOKE`).
+
+Users review and revoke their grants at `<issuer>/mcp-oauth/grants`; administrators see everyone's. Signing out of
+Fess, or switching `mcp.auth.mode` away and back, does not revoke them. The page lists the newest 1000.
+
+| Property | Default | Description |
+|----------|---------|-------------|
+| `mcp.oauth.server.issuer` | *(blank)* | Public base URL of Fess. Required for `fess_oauth`. `mcp.oauth.issuer` belongs to `oauth` mode. |
+| `mcp.oauth.server.access.token.ttl.seconds` | `3600` | Lifetime of an access token. |
+| `mcp.oauth.server.grant.ttl.seconds` | `604800` | Lifetime of a grant of a local user. |
+| `mcp.oauth.server.external.grant.ttl.seconds` | `28800` | Lifetime of a grant of an LDAP or SSO user. Users sign in again when it ends, so with the default about once a working day. |
+| `mcp.oauth.server.allowed.redirect.uris` | *(blank)* | Comma-separated `https` redirect URIs that web-hosted clients may use. See [Web-hosted clients](#web-hosted-clients). |
+
+Endpoints: `/.well-known/oauth-authorization-server` (also served as `openid-configuration`, with the fields
+OpenID Connect Discovery requires and an empty key set at `/mcp-oauth/jwks`; no ID tokens are issued),
+`/mcp-oauth/register` (RFC 7591, public clients), `authorize` (PKCE S256 and `resource` required),
+`token`, and `revoke` (RFC 7009). Client ID Metadata Documents are not supported yet. Credentials are stored as
+SHA-256 hashes in the `fess_mcp_oauth` index (named after the prefix of `index.user.index`).
 
 ### The `get_index_stats` gate
 
@@ -403,7 +500,9 @@ browser-based MCP client must be named explicitly:
 mcp.allowed.origins=https://app.example.com
 ```
 
-Requests with no `Origin` at all — CLI tools, agent runtimes, `curl` — are unaffected. The server's own
+Requests with no `Origin` at all — CLI tools, agent runtimes, `curl` — are unaffected. Client registration of
+the [built-in authorization server](#built-in-authorization-server) (`/mcp-oauth/register`) follows the same
+list, so a web page cannot register a client unless its origin is in it. The server's own
 origin is deliberately not implied: it could only be derived from the caller-supplied `Host` header, which is
 exactly what a DNS-rebinding attacker controls.
 
@@ -456,7 +555,7 @@ Every key below is a **Fess system property**. Put it in `WEB-INF/conf/system.pr
 |----------|---------|-------------|
 | `mcp.enabled` | `true` | Enables the `/mcp` endpoint. When `false`, every request gets HTTP 503. |
 | `mcp.legacy.protocol.enabled` | `true` | Also serves clients that open with the `2025-11-25` / `2025-06-18` `initialize` handshake. See [Legacy clients](#legacy-clients). |
-| `mcp.auth.mode` | `none` | `none`, `fess_token`, or `oauth`. An unusable `oauth` configuration falls back to `none`. |
+| `mcp.auth.mode` | `none` | `none`, `fess_token`, `oauth`, or `fess_oauth` (see [Built-in authorization server](#built-in-authorization-server)). Any other value gets 503. An unusable `oauth` configuration falls back to `none`. |
 | `mcp.allowed.origins` | *(blank)* | Comma-separated allowlist of `Origin` values, as full `scheme://host[:port]`. Blank rejects every present `Origin`; an absent `Origin` is always allowed. A host containing an underscore cannot be expressed here, because `java.net.URI` does not accept one. |
 | `mcp.request.max.bytes` | `1048576` | Maximum request body size in bytes; larger bodies get HTTP 413. `0` or negative rejects every body; `2147483647` removes the bound. `Content-Length` is deliberately ignored — it is caller-supplied and absent for a chunked body. |
 | `mcp.rate.limit.per.minute` | `60` | Per-caller limit on `tools/call`, `completion/complete`, and `resources/read`, per fixed one-minute window. `0` or negative disables it. |
@@ -1120,9 +1219,11 @@ the correct audience is `https://fess.example.com/api/mcp`, and the metadata doc
 That URL is built under the application's own prefix rather than the host-rooted form RFC 9728 §3.1 specifies
 (`https://fess.example.com/.well-known/oauth-protected-resource/api/mcp`). The deviation is forced: the §3.1
 URL lies outside the servlet context and Fess cannot serve it under a context path at all. The two forms are
-identical at the root. Clients that follow the `resource_metadata` URL advertised in the `WWW-Authenticate`
-challenge — the discovery flow both RFC 9728 and the MCP Authorization specification prescribe — are
-unaffected; a client that constructs the §3.1 URL itself gets a 404 under a subpath deployment.
+identical at the root. A client that follows the `resource_metadata` URL advertised in the `WWW-Authenticate`
+challenge — the discovery flow both RFC 9728 and the MCP Authorization specification prescribe — finds the document.
+Some clients, Claude Code, Codex CLI and Gemini CLI among them, request the §3.1 URL without reading the challenge
+first, so have the reverse proxy forward `/.well-known/oauth-protected-resource/api/mcp` to
+`/api/.well-known/oauth-protected-resource/mcp`.
 
 ### When the OAuth configuration is not usable
 
@@ -1163,8 +1264,8 @@ These are deliberate, reviewed choices, not oversights:
 1. **`mcp.auth.mode` defaults to `none`.** The Streamable HTTP transport's Security Considerations say a
    server SHOULD authenticate every connection. This one does not by default, so that an existing Fess
    deployment keeps working unmodified after the plugin is installed. The endpoint logs a WARN whenever it
-   resolves to unauthenticated behaviour — including an unrecognised `mcp.auth.mode` value or an unusable
-   `oauth` configuration — at startup and on any later transition.
+   resolves to unauthenticated behaviour — including an unusable `oauth` configuration — at startup and on any
+   later transition.
 2. **`search`, `suggest`, and `get_document` keep Markdown text blocks, not serialized JSON.** The
    specification SHOULDs that a tool result's `content` text block, when `structuredContent` is also present,
    carry the same information serialized as JSON. These three keep their pre-existing human-readable Markdown
@@ -1219,7 +1320,8 @@ These are deliberate, reviewed choices, not oversights:
 11. **The protected-resource metadata URL is built under the application's prefix**, not host-rooted as
     RFC 9728 §3.1 specifies. The deviation is forced — the §3.1 URL is above the servlet context and Fess
     cannot serve it at all — and the two forms coincide at the root, so only subpath deployments see any
-    difference.
+    difference. There, have the proxy forward the §3.1 URL (see
+    [Deployments under a context path](#deployments-under-a-context-path)).
 12. **Tool inputs are type-checked, not schema-validated.** `inputSchema` is advertised for clients to
     validate against; the server checks that required arguments are present and that each declared argument
     has the right top-level JSON type, but does not validate nested element types, formats, or ranges. There

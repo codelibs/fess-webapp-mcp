@@ -457,14 +457,13 @@ public class AuthenticatorTest {
     }
 
     @Test
-    public void testUnrecognizedAuthModeFallsBackToNone() {
-        // A genuinely unrecognised mode string (neither fess_token nor oauth) always falls back
-        // to none. Deliberately not "oauth" (that is now a real, wired mode -- see
-        // testOauthModeSelectsOAuthAuthenticatorWhenUsable / testOauthModeFallsBackToNoneWhenUnusable
-        // below for its own, conditional fallback rule).
+    public void testUnrecognizedAuthModeIsRefused() {
+        // A typo must not leave /mcp open: an older node in a cluster did exactly that with a mode it
+        // did not know.
         final TestManager manager = new TestManager();
         manager.authMode = "bogus-mode";
-        assertTrue(manager.resolveAuthenticator() instanceof NoneAuthenticator);
+        final McpError error = assertThrows(McpError.class, manager::resolveAuthenticator);
+        assertEquals(503, error.getHttpStatus());
     }
 
     @Test
@@ -577,15 +576,15 @@ public class AuthenticatorTest {
     }
 
     @Test
-    public void testNormalisingAuthModeStillLeavesAGenuinelyUnrecognisedValueAsNone() {
-        // The guard against over-widening: normalisation may only fold whitespace and case, so a
-        // value that is not one of the recognised modes must still resolve to none. Without this,
-        // a "normaliser" that mapped anything non-blank onto an authenticating mode would pass
-        // both tests above.
-        for (final String raw : List.of(" bogus-mode ", "OAUTH2", "fess-token", "  ", "")) {
+    public void testNormalisingAuthModeStillRefusesAGenuinelyUnrecognisedValue() {
+        // Normalisation may only fold whitespace and case: these are not modes.
+        for (final String raw : List.of(" bogus-mode ", "OAUTH2", "fess-token")) {
             final SystemPropertyCapturingManager manager = managerWithAuthMode(raw);
-            assertTrue(manager.resolveAuthenticator() instanceof NoneAuthenticator,
-                    describe(raw) + " is not a recognised mode and must still resolve to anonymous");
+            assertThrows(McpError.class, manager::resolveAuthenticator, describe(raw) + " is not a recognised mode");
+        }
+        for (final String raw : List.of("  ", "")) {
+            final SystemPropertyCapturingManager manager = managerWithAuthMode(raw);
+            assertTrue(manager.resolveAuthenticator() instanceof NoneAuthenticator, describe(raw) + " means the default");
         }
     }
 

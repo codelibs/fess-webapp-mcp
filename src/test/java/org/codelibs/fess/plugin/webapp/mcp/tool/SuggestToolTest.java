@@ -263,6 +263,11 @@ public class SuggestToolTest {
             protected Set<String> getCallerRoles() {
                 return new LinkedHashSet<>(List.of("Rguest", "1guest"));
             }
+
+            @Override
+            protected String getVirtualHostKey() {
+                return "";
+            }
         };
 
         tool.buildSuggestRequest("padding", 10);
@@ -291,11 +296,50 @@ public class SuggestToolTest {
             protected Set<String> getCallerRoles() {
                 return Collections.emptySet();
             }
+
+            @Override
+            protected String getVirtualHostKey() {
+                return "";
+            }
         };
 
         tool.buildSuggestRequest("padding", 10);
 
         assertEquals(List.of(SuggestItem.Kind.QUERY.toString(), SuggestItem.Kind.DOCUMENT.toString()), addedKinds,
                 "suggest must ask for both query-log and document derived items");
+    }
+
+    @Test
+    public void testSuggestRequestIsScopedToTheVirtualHost() {
+        // The core suggest API scopes its words to the virtual host of the request; so must this one.
+        for (final String key : new String[] { "vha", "" }) {
+            final List<String> addedTags = new ArrayList<>();
+            final SuggestTool tool = new SuggestTool() {
+                @Override
+                protected SuggestRequestBuilder newSuggestRequestBuilder() {
+                    return new SuggestRequestBuilder(null, null, null) {
+                        @Override
+                        public SuggestRequestBuilder addTag(final String tag) {
+                            addedTags.add(tag);
+                            return this;
+                        }
+                    };
+                }
+
+                @Override
+                protected Set<String> getCallerRoles() {
+                    return Collections.emptySet();
+                }
+
+                @Override
+                protected String getVirtualHostKey() {
+                    return key;
+                }
+            };
+
+            tool.buildSuggestRequest("padding", 10);
+
+            assertEquals(key.isEmpty() ? List.of() : List.of(key), addedTags);
+        }
     }
 }

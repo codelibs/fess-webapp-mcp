@@ -17,8 +17,10 @@ package org.codelibs.fess.plugin.webapp.mcp;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpError;
 
@@ -124,6 +126,19 @@ public final class OriginValidator {
             return;
         }
         throw new McpError(HttpServletResponse.SC_FORBIDDEN, ErrorCode.InvalidRequest, "Origin is not allowed: " + origin);
+    }
+
+    /**
+     * Parses the value of {@code mcp.allowed.origins}.
+     *
+     * @param value the comma-separated origins, may be null or blank
+     * @return the entries; empty means no {@code Origin} is allowed
+     */
+    public static Set<String> parseAllowedOrigins(final String value) {
+        if (value == null) {
+            return Set.of();
+        }
+        return Arrays.stream(value.split(",")).map(String::trim).filter(s -> !s.isEmpty()).collect(Collectors.toSet());
     }
 
     /**
