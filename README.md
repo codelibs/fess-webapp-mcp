@@ -815,8 +815,8 @@ entry rather than filled in with `null` or `""` — which is why that schema's `
 truncated raw content when Fess's highlighter produced no fragment (a phrase query does this routinely), and
 omitted entirely when there was neither. `get_document` does the opposite, and marks all four fields required:
 it resolves `title`, `url`, and `content` with a `""` fallback, so an absent field arrives as an empty string.
-(A field present but mapped to a null value becomes the literal string `"null"` there, since the fallback is
-applied before the value is stringified.) `get_index_stats` strips nulls from its stats map before serializing.
+(A `title` or `url` present but mapped to a null value becomes the literal string `"null"` there, since the
+fallback is applied before the value is stringified; a null `content` arrives as an empty string.) `get_index_stats` strips nulls from its stats map before serializing.
 
 ### `resources/list`
 
