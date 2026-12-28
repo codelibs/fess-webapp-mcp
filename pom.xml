@@ -18,8 +18,8 @@
 		<relativePath />
 	</parent>
 	<properties>
-		<!-- The version oauth2-oidc-sdk 11.38.2 resolves, i.e. what Fess used to supply. -->
-		<nimbus.jose.jwt.version>10.9.1</nimbus.jose.jwt.version>
+		<!-- Relocated into this jar by the shade plugin, so it can move on its own. -->
+		<nimbus.jose.jwt.version>10.11.1</nimbus.jose.jwt.version>
 	</properties>
 	<build>
 		<plugins>
