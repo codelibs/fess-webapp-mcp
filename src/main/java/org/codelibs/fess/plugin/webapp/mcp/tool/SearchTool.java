@@ -507,11 +507,11 @@ public class SearchTool implements McpTool {
     protected String resolveDigest(final Map<String, Object> doc) {
         final String contentDescription = String.valueOf(doc.getOrDefault("content_description", ""));
         if (contentDescription.isEmpty() || "null".equals(contentDescription)) {
-            final String content = String.valueOf(doc.getOrDefault("content", ""));
-            if (content.isEmpty() || "null".equals(content)) {
+            final DocumentFormatter formatter = getDocumentFormatter();
+            final String content = formatter.toContentText(doc.get("content"));
+            if (content.isEmpty()) {
                 return "";
             }
-            final DocumentFormatter formatter = getDocumentFormatter();
             return formatter.truncateContent(content, formatter.getContentMaxLength());
         }
         return stripHighlightTags(contentDescription);
