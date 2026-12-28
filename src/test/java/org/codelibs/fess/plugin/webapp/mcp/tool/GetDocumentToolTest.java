@@ -23,10 +23,15 @@ import static org.junit.jupiter.api.Assertions.fail;
 import java.util.List;
 import java.util.Map;
 
+import org.codelibs.fess.helper.SearchHelper;
+import org.codelibs.fess.mylasta.action.FessUserBean;
+import org.codelibs.fess.mylasta.direction.FessConfig;
 import org.codelibs.fess.plugin.webapp.exception.McpApiException;
 import org.codelibs.fess.plugin.webapp.mcp.ErrorCode;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpCallContext;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpError;
+import org.dbflute.optional.OptionalEntity;
+import org.dbflute.optional.OptionalThing;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -50,6 +55,61 @@ public class GetDocumentToolTest {
         final Map<String, Object> schema = getDocumentTool.getInputSchema();
         final List<String> required = (List<String>) schema.get("required");
         assertTrue(required.contains("doc_id"), "doc_id should be required");
+    }
+
+    @Test
+    public void testMultiValuedTitleIsReportedAsItsFirstValue() {
+        final GetDocumentTool tool = new GetDocumentTool() {
+            @Override
+            protected Map<String, Object> buildContentFields(final String content) {
+                return Map.of("content", content);
+            }
+
+            @Override
+            protected FessConfig getFessConfig() {
+                return new FessConfig.SimpleImpl() {
+                    private static final long serialVersionUID = 1L;
+
+                    @Override
+                    public String getIndexFieldTitle() {
+                        return "title";
+                    }
+
+                    @Override
+                    public String getIndexFieldContent() {
+                        return "content";
+                    }
+
+                    @Override
+                    public String getIndexFieldUrl() {
+                        return "url";
+                    }
+
+                    @Override
+                    public String getIndexFieldDocId() {
+                        return "doc_id";
+                    }
+
+                    @Override
+                    public String getIndexFieldLastModified() {
+                        return "last_modified";
+                    }
+                };
+            }
+
+            @Override
+            protected SearchHelper getSearchHelper() {
+                return new SearchHelper() {
+                    @Override
+                    public OptionalEntity<Map<String, Object>> getDocumentByDocId(final String docId, final String[] fields,
+                            final OptionalThing<FessUserBean> userBean) {
+                        return OptionalEntity.of(Map.of("title", List.of("First Title", "Second Title")));
+                    }
+                };
+            }
+        };
+
+        assertEquals("First Title", tool.executeGetDocument("mvt").get("title"));
     }
 
     @Test

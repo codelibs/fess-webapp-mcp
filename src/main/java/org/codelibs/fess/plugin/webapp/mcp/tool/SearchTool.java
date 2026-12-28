@@ -44,6 +44,7 @@ import org.codelibs.fess.plugin.webapp.mcp.protocol.McpCallContext;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpError;
 import org.codelibs.fess.plugin.webapp.mcp.McpSystemProperties;
 import org.codelibs.fess.util.ComponentUtil;
+import org.codelibs.fess.util.DocumentUtil;
 import org.dbflute.optional.OptionalThing;
 
 /**
@@ -526,7 +527,7 @@ public class SearchTool implements McpTool {
     protected Map<String, Object> buildHit(final Map<String, Object> doc) {
         final Map<String, Object> hit = new LinkedHashMap<>();
         putIfNotNull(hit, "doc_id", doc.get("doc_id"));
-        putIfNotNull(hit, "title", doc.get("title"));
+        putIfNotNull(hit, "title", DocumentUtil.getValue(doc, "title", String.class));
         putIfNotNull(hit, "url", doc.get("url"));
         putIfNotNull(hit, "score", doc.get("score"));
         final String digest = resolveDigest(doc);
@@ -902,7 +903,7 @@ public class SearchTool implements McpTool {
     protected Map<String, Object> createDocumentContent(final Map<String, Object> doc, final int index) {
         final StringBuilder sb = new StringBuilder();
         final Object score = doc.get("score");
-        sb.append("**Title**: ").append(doc.getOrDefault("title", "")).append("\n");
+        sb.append("**Title**: ").append(DocumentUtil.getValue(doc, "title", String.class, "")).append("\n");
         sb.append("**URL**: ").append(doc.getOrDefault("url", "")).append("\n");
         final Object docId = doc.get("doc_id");
         if (docId != null) {

@@ -33,6 +33,7 @@ import org.codelibs.fess.plugin.webapp.mcp.ErrorCode;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpCallContext;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpError;
 import org.codelibs.fess.util.ComponentUtil;
+import org.codelibs.fess.util.DocumentUtil;
 import org.dbflute.optional.OptionalThing;
 
 /**
@@ -196,7 +197,7 @@ public class GetDocumentTool implements McpTool {
                 fessConfig.getIndexFieldUrl(), fessConfig.getIndexFieldDocId(), fessConfig.getIndexFieldLastModified() };
 
         return getSearchHelper().getDocumentByDocId(docId, fields, OptionalThing.empty()).<Map<String, Object>> map(doc -> {
-            final String title = String.valueOf(doc.getOrDefault(fessConfig.getIndexFieldTitle(), ""));
+            final String title = DocumentUtil.getValue(doc, fessConfig.getIndexFieldTitle(), String.class, "");
             final String url = String.valueOf(doc.getOrDefault(fessConfig.getIndexFieldUrl(), ""));
             final String content = String.valueOf(doc.getOrDefault(fessConfig.getIndexFieldContent(), ""));
 
