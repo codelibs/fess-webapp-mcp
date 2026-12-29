@@ -1417,4 +1417,13 @@ public class SearchToolTest {
         return (Map<String, Object>) tool.call(Map.of("q", "x"), new McpCallContext()).get("structuredContent");
     }
 
+    @Test
+    public void testDigestFallbackReturnsChunkedContentAsText() {
+        final Map<String, Object> doc = Map.of("content", List.of("First chunk. ", "Second chunk."), "content_description", "");
+
+        assertEquals("First chunk. Second chunk.", searchTool.buildHit(doc).get("content_description"));
+        final String text = (String) searchTool.createDocumentContent(doc, 1).get("text");
+        assertTrue(text.endsWith("\n\nFirst chunk. Second chunk."), text);
+    }
+
 }
