@@ -78,6 +78,15 @@ public class SearchToolTest {
     }
 
     @Test
+    public void testMultiValuedTitleIsReportedAsItsFirstValue() {
+        final Map<String, Object> doc = Map.of("title", List.of("First Title", "Second Title"), "url", "https://example.com/test");
+
+        assertEquals("First Title", searchTool.buildHit(doc).get("title"));
+        final String text = (String) searchTool.createDocumentContent(doc, 1).get("text");
+        assertTrue(text.contains("**Title**: First Title\n"), text);
+    }
+
+    @Test
     public void testCreateDocumentContent() {
         final Map<String, Object> doc =
                 Map.of("title", "Test Document", "url", "https://example.com/test", "content", "This is test content.", "score", 10.5);

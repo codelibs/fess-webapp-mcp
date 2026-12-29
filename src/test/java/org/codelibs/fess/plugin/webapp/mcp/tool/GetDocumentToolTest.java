@@ -58,6 +58,61 @@ public class GetDocumentToolTest {
     }
 
     @Test
+    public void testMultiValuedTitleIsReportedAsItsFirstValue() {
+        final GetDocumentTool tool = new GetDocumentTool() {
+            @Override
+            protected Map<String, Object> buildContentFields(final String content) {
+                return Map.of("content", content);
+            }
+
+            @Override
+            protected FessConfig getFessConfig() {
+                return new FessConfig.SimpleImpl() {
+                    private static final long serialVersionUID = 1L;
+
+                    @Override
+                    public String getIndexFieldTitle() {
+                        return "title";
+                    }
+
+                    @Override
+                    public String getIndexFieldContent() {
+                        return "content";
+                    }
+
+                    @Override
+                    public String getIndexFieldUrl() {
+                        return "url";
+                    }
+
+                    @Override
+                    public String getIndexFieldDocId() {
+                        return "doc_id";
+                    }
+
+                    @Override
+                    public String getIndexFieldLastModified() {
+                        return "last_modified";
+                    }
+                };
+            }
+
+            @Override
+            protected SearchHelper getSearchHelper() {
+                return new SearchHelper() {
+                    @Override
+                    public OptionalEntity<Map<String, Object>> getDocumentByDocId(final String docId, final String[] fields,
+                            final OptionalThing<FessUserBean> userBean) {
+                        return OptionalEntity.of(Map.of("title", List.of("First Title", "Second Title")));
+                    }
+                };
+            }
+        };
+
+        assertEquals("First Title", tool.executeGetDocument("mvt").get("title"));
+    }
+
+    @Test
     public void testCall_MissingDocId() {
         try {
             getDocumentTool.call(Map.of(), new McpCallContext());
