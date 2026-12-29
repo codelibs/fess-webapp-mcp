@@ -15,6 +15,9 @@
  */
 package org.codelibs.fess.plugin.webapp.mcp.tool;
 
+import java.util.List;
+import java.util.stream.Collectors;
+
 import org.codelibs.fess.plugin.webapp.mcp.McpSystemProperties;
 import org.codelibs.fess.util.ComponentUtil;
 
@@ -45,6 +48,24 @@ public class DocumentFormatter {
      */
     public DocumentFormatter() {
         // nothing to initialize
+    }
+
+    /**
+     * Returns the text of a document's {@code content} value.
+     * <p>
+     * With content chunking enabled, Fess stores {@code content} as a list of consecutive chunks.
+     * They are concatenated without a separator, as Fess does when it rebuilds the text, so text
+     * repeated by a configured chunk overlap stays repeated.
+     * </p>
+     *
+     * @param content the raw {@code content} value: a string, a list of chunks, or null
+     * @return the text, or an empty string when {@code content} is null
+     */
+    public String toContentText(final Object content) {
+        if (content instanceof final List<?> chunks) {
+            return chunks.stream().map(String::valueOf).collect(Collectors.joining());
+        }
+        return content == null ? "" : content.toString();
     }
 
     /**

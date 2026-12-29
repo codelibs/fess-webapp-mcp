@@ -199,7 +199,7 @@ public class GetDocumentTool implements McpTool {
         return getSearchHelper().getDocumentByDocId(docId, fields, OptionalThing.empty()).<Map<String, Object>> map(doc -> {
             final String title = DocumentUtil.getValue(doc, fessConfig.getIndexFieldTitle(), String.class, "");
             final String url = String.valueOf(doc.getOrDefault(fessConfig.getIndexFieldUrl(), ""));
-            final String content = String.valueOf(doc.getOrDefault(fessConfig.getIndexFieldContent(), ""));
+            final String content = getDocumentFormatter().toContentText(doc.get(fessConfig.getIndexFieldContent()));
 
             final Map<String, Object> result = new LinkedHashMap<>();
             result.put("title", title);

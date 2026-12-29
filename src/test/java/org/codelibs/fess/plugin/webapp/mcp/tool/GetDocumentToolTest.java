@@ -222,4 +222,83 @@ public class GetDocumentToolTest {
             }
         };
     }
+
+    @Test
+    public void testChunkedContentIsReturnedAsTheWholeText() {
+        final GetDocumentTool tool = newToolReturningContent(List.of("First chunk. ", "Second chunk."), 100);
+
+        final Map<String, Object> fields = tool.executeGetDocument("chunked");
+
+        assertEquals("First chunk. Second chunk.", fields.get("content"));
+        assertEquals(26, fields.get("content_length"));
+        assertEquals(Boolean.FALSE, fields.get("truncated"));
+    }
+
+    @Test
+    public void testChunkedContentIsTruncatedOverTheWholeText() {
+        final GetDocumentTool tool = newToolReturningContent(List.of("First chunk. ", "Second chunk."), 16);
+
+        final Map<String, Object> fields = tool.executeGetDocument("chunked");
+
+        assertEquals("First chunk. Sec...", fields.get("content"));
+        assertEquals(26, fields.get("content_length"));
+        assertEquals(Boolean.TRUE, fields.get("truncated"));
+    }
+
+    private static GetDocumentTool newToolReturningContent(final Object content, final int maxLength) {
+        return new GetDocumentTool() {
+            @Override
+            protected FessConfig getFessConfig() {
+                return new FessConfig.SimpleImpl() {
+                    private static final long serialVersionUID = 1L;
+
+                    @Override
+                    public String getIndexFieldTitle() {
+                        return "title";
+                    }
+
+                    @Override
+                    public String getIndexFieldContent() {
+                        return "content";
+                    }
+
+                    @Override
+                    public String getIndexFieldUrl() {
+                        return "url";
+                    }
+
+                    @Override
+                    public String getIndexFieldDocId() {
+                        return "doc_id";
+                    }
+
+                    @Override
+                    public String getIndexFieldLastModified() {
+                        return "last_modified";
+                    }
+                };
+            }
+
+            @Override
+            protected SearchHelper getSearchHelper() {
+                return new SearchHelper() {
+                    @Override
+                    public OptionalEntity<Map<String, Object>> getDocumentByDocId(final String docId, final String[] fields,
+                            final OptionalThing<FessUserBean> userBean) {
+                        return OptionalEntity.of(Map.of("content", content));
+                    }
+                };
+            }
+
+            @Override
+            protected DocumentFormatter getDocumentFormatter() {
+                return new DocumentFormatter() {
+                    @Override
+                    protected int getContentMaxLength() {
+                        return maxLength;
+                    }
+                };
+            }
+        };
+    }
 }
