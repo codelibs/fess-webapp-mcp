@@ -28,13 +28,13 @@ import org.apache.logging.log4j.core.config.Property;
 /**
  * Collects the events one class logs, at DEBUG and above, while a block runs.
  */
-final class LogCapture {
+public final class LogCapture {
 
     private LogCapture() {
         // static only
     }
 
-    static List<LogEvent> capture(final Class<?> owner, final Runnable block) {
+    public static List<LogEvent> capture(final Class<?> owner, final Runnable block) {
         final Logger logger = (Logger) LogManager.getLogger(owner);
         final Level originalLevel = logger.getLevel();
         final List<LogEvent> events = new ArrayList<>();

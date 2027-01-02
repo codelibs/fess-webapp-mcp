@@ -31,10 +31,12 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.core.LogEvent;
+import org.codelibs.curl.CurlException;
 import org.codelibs.fess.entity.SearchRenderData;
 import org.codelibs.fess.exception.InvalidQueryException;
 import org.codelibs.fess.exception.ResultOffsetExceededException;
 import org.codelibs.fess.exception.SearchEngineUnavailableException;
+import org.codelibs.fesen.client.node.NodeUnavailableException;
 import org.codelibs.fess.plugin.webapp.exception.McpApiException;
 import org.codelibs.fess.plugin.webapp.mcp.ErrorCode;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpCallContext;
@@ -758,5 +760,70 @@ public class ToolsCallHandlerTest {
         assertEquals(null, warnings.get(0).getThrown(), "no stack trace at WARN");
         assertTrue(events.stream().anyMatch(e -> e.getLevel() == Level.DEBUG && e.getThrown() instanceof SearchEngineUnavailableException),
                 "the stack trace is kept at DEBUG");
+    }
+
+    /** What the engine client throws, unwrapped and unlogged by Fess, when nothing listens on the engine's port. */
+    private static CurlException connectionRefused() {
+        return new CurlException("Failed to access to http://es01:9200/fess.search/_search",
+                new java.net.ConnectException("Connection refused"));
+    }
+
+    private static GetDocumentTool getDocumentFailingWith(final RuntimeException failure) {
+        return new GetDocumentTool() {
+            @Override
+            protected Map<String, Object> executeGetDocument(final String docId) {
+                throw failure;
+            }
+        };
+    }
+
+    @Test
+    public void testGetDocumentWithARefusedConnectionIsReportedAsUnavailable() {
+        final ToolsCallHandler handler = new ToolsCallHandler(List.of(getDocumentFailingWith(connectionRefused())));
+
+        assertReportedAsUnavailable(
+                handler.handle(contextWithParams(Map.of("name", "get_document", "arguments", Map.of("doc_id", "abc123")))));
+    }
+
+    @Test
+    public void testGetDocumentWithNoAvailableNodeIsReportedAsUnavailable() {
+        final ToolsCallHandler handler = new ToolsCallHandler(
+                List.of(getDocumentFailingWith(new NodeUnavailableException("All nodes are unavailable: http://es01:9200"))));
+
+        assertReportedAsUnavailable(
+                handler.handle(contextWithParams(Map.of("name", "get_document", "arguments", Map.of("doc_id", "abc123")))));
+    }
+
+    @Test
+    public void testUnreachableSearchEngineIsOneWarnLineNamingTheCause() {
+        final ToolsCallHandler handler = new ToolsCallHandler(List.of(getDocumentFailingWith(connectionRefused())));
+
+        final List<LogEvent> events = LogCapture.capture(ToolsCallHandler.class,
+                () -> handler.handle(contextWithParams(Map.of("name", "get_document", "arguments", Map.of("doc_id", "abc123")))));
+
+        final List<LogEvent> warnings = events.stream().filter(e -> e.getLevel().isMoreSpecificThan(Level.WARN)).toList();
+        assertEquals(1, warnings.size(), events.toString());
+        assertEquals("[MCP] Tool 'get_document' could not be answered: java.net.ConnectException: Connection refused",
+                warnings.get(0).getMessage().getFormattedMessage());
+        assertEquals(null, warnings.get(0).getThrown(), "no stack trace at WARN");
+        assertTrue(events.stream().anyMatch(e -> e.getLevel() == Level.DEBUG && e.getThrown() instanceof CurlException),
+                "the stack trace is kept at DEBUG");
+    }
+
+    @Test
+    public void testAnUnknownHostIsLoggedWithItsClassName() {
+        // The innermost message of an unknown host is the host name alone, which does not say what failed.
+        final ToolsCallHandler handler =
+                new ToolsCallHandler(List.of(getDocumentFailingWith(new CurlException("Failed to access to http://search01.invalid:9200/",
+                        new java.net.UnknownHostException("search01.invalid")))));
+
+        final List<LogEvent> events = LogCapture.capture(ToolsCallHandler.class,
+                () -> handler.handle(contextWithParams(Map.of("name", "get_document", "arguments", Map.of("doc_id", "abc123")))));
+
+        assertTrue(events.stream()
+                .anyMatch(e -> e.getLevel() == Level.WARN && e.getMessage()
+                        .getFormattedMessage()
+                        .equals("[MCP] Tool 'get_document' could not be answered: java.net.UnknownHostException: search01.invalid")),
+                events.toString());
     }
 }

@@ -26,9 +26,11 @@ import java.util.Set;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.codelibs.fess.api.v2.V2EnvelopeWriter;
 import org.codelibs.fess.app.service.AccessTokenService;
 import org.codelibs.fess.exception.InvalidAccessTokenException;
 import org.codelibs.fess.plugin.webapp.mcp.ErrorCode;
+import org.codelibs.fess.plugin.webapp.mcp.RootCause;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpError;
 import org.codelibs.fess.util.ComponentUtil;
 
@@ -90,6 +92,17 @@ public class FessTokenAuthenticator implements McpAuthenticator {
             return new McpPrincipal(subjectFor(token), Set.of(), permissions);
         } catch (final InvalidAccessTokenException e) {
             throw invalidToken(response, e);
+        } catch (final RuntimeException e) {
+            if (!V2EnvelopeWriter.isSearchEngineUnavailable(e)) {
+                throw e;
+            }
+            // The token was not looked up, so nobody is authenticated; FessOAuthAuthenticator answers the same.
+            logger.warn("[MCP] Could not verify an access token: {}", RootCause.describe(e));
+            if (logger.isDebugEnabled()) {
+                logger.debug("[MCP] Access token verification failure", e);
+            }
+            throw new McpError(HttpServletResponse.SC_SERVICE_UNAVAILABLE, ErrorCode.InternalError,
+                    "The access token cannot be verified now.");
         }
     }
 

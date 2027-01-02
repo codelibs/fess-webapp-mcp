@@ -26,6 +26,7 @@ import java.util.Map;
 
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.core.LogEvent;
+import org.codelibs.curl.CurlException;
 import org.codelibs.fess.exception.SearchEngineUnavailableException;
 import org.codelibs.fess.helper.SearchHelper;
 import org.codelibs.fess.mylasta.action.FessUserBean;
@@ -210,6 +211,11 @@ public class ResourcesReadHandlerTest {
 
     /** A handler whose document lookup is refused by the search engine. */
     private static ResourcesReadHandler refusedBySearchEngine() {
+        return failingLookup(new SearchEngineUnavailableException("The search engine did not answer in time.",
+                new IllegalStateException("timeout talking to es01")));
+    }
+
+    private static ResourcesReadHandler failingLookup(final RuntimeException failure) {
         return new ResourcesReadHandler(new UngatedIndexStatsTool()) {
             @Override
             protected FessConfig getFessConfig() {
@@ -244,8 +250,7 @@ public class ResourcesReadHandlerTest {
                     @Override
                     public OptionalEntity<Map<String, Object>> getDocumentByDocId(final String docId, final String[] fields,
                             final OptionalThing<FessUserBean> userBean) {
-                        throw new SearchEngineUnavailableException("The search engine did not answer in time.",
-                                new IllegalStateException("timeout talking to es01"));
+                        throw failure;
                     }
                 };
             }
@@ -276,5 +281,25 @@ public class ResourcesReadHandlerTest {
         assertEquals(null, warnings.get(0).getThrown(), "no stack trace at WARN");
         assertTrue(events.stream().anyMatch(e -> e.getLevel() == Level.DEBUG && e.getThrown() instanceof SearchEngineUnavailableException),
                 "the stack trace is kept at DEBUG");
+    }
+
+    @Test
+    public void testDocumentReadWithAnUnreachableSearchEngineIsReportedAsUnavailable() {
+        final ResourcesReadHandler unreachable = failingLookup(new CurlException("Failed to access to http://es01:9200/fess.search/_search",
+                new java.net.ConnectException("Connection refused")));
+
+        final List<LogEvent> events = LogCapture.capture(ResourcesReadHandler.class, () -> {
+            final McpError error = assertThrows(McpError.class, () -> unreachable.handle(contextWithUri("fess://document/doc1")));
+            assertEquals(200, error.getHttpStatus());
+            assertEquals(ErrorCode.InternalError, error.getErrorCode());
+            assertTrue(error.getMessage().contains("temporarily unavailable"), error.getMessage());
+            assertFalse(error.getMessage().contains("es01"), "the backend's message stays in the log: " + error.getMessage());
+        });
+
+        final List<LogEvent> warnings = events.stream().filter(e -> e.getLevel().isMoreSpecificThan(Level.WARN)).toList();
+        assertEquals(1, warnings.size(), events.toString());
+        assertEquals("[MCP] resources/read could not be answered: java.net.ConnectException: Connection refused",
+                warnings.get(0).getMessage().getFormattedMessage());
+        assertEquals(null, warnings.get(0).getThrown(), "no stack trace at WARN");
     }
 }

@@ -30,18 +30,25 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.core.LogEvent;
 import org.codelibs.core.misc.Pair;
+import org.codelibs.curl.CurlException;
 import org.codelibs.fess.app.service.AccessTokenService;
 import org.codelibs.fess.exception.InvalidAccessTokenException;
 import org.codelibs.fess.plugin.webapp.api.mcp.McpApiManager;
 import org.codelibs.fess.plugin.webapp.api.mcp.McpHttpTestSupport;
+import org.codelibs.fess.plugin.webapp.mcp.ErrorCode;
 import org.codelibs.fess.plugin.webapp.mcp.McpConstants;
+import org.codelibs.fess.plugin.webapp.mcp.handler.LogCapture;
 import org.codelibs.fess.plugin.webapp.mcp.handler.McpMethodHandler;
 import org.codelibs.fess.plugin.webapp.mcp.handler.ResourcesListHandler;
 import org.codelibs.fess.plugin.webapp.mcp.handler.ToolsListHandler;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpCallContext;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpDispatcher;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpError;
+import org.codelibs.fesen.opensearch.OpenSearchStatusException;
+import org.codelibs.fesen.opensearch.core.rest.RestStatus;
 import org.dbflute.optional.OptionalEntity;
 import org.dbflute.utflute.mocklet.MockletHttpServletRequestImpl;
 import org.dbflute.utflute.mocklet.MockletHttpServletResponseImpl;
@@ -767,6 +774,73 @@ public class AuthenticatorTest {
         final McpError error = assertThrows(McpError.class, () -> authenticator.authenticate(request, response));
         assertEquals(401, error.getHttpStatus());
         assertNotNull(response.getHeader("WWW-Authenticate"));
+    }
+
+    /** A {@code fess_token} authenticator whose token lookup fails. */
+    private static FessTokenAuthenticator tokenLookupFailingWith(final RuntimeException failure) {
+        return new FessTokenAuthenticator() {
+            @Override
+            protected Set<String> resolvePermissions(final HttpServletRequest request, final String token) {
+                throw failure;
+            }
+        };
+    }
+
+    private static CurlException engineUnreachable(final Exception cause) {
+        return new CurlException("Failed to access to http://search01:9200/fess_config.access_token/_search", cause);
+    }
+
+    @Test
+    public void testFessTokenModeAnswers503WhenTheTokenCannotBeLookedUp() {
+        final List<RuntimeException> failures = List.of(engineUnreachable(new java.net.ConnectException("Connection refused")),
+                new OpenSearchStatusException("circuit_breaking_exception", RestStatus.TOO_MANY_REQUESTS, (Throwable) null),
+                new OpenSearchStatusException("no shard available", RestStatus.SERVICE_UNAVAILABLE, (Throwable) null));
+        for (final RuntimeException failure : failures) {
+            final MockletHttpServletRequestImpl request = McpHttpTestSupport.newRequest("POST", "/mcp");
+            request.addHeader("Authorization", "Bearer abc123");
+            final MockletHttpServletResponseImpl response = McpHttpTestSupport.newResponse(request);
+
+            // assertThrows: no principal, neither the token's nor an anonymous one, comes back.
+            final McpError error =
+                    assertThrows(McpError.class, () -> tokenLookupFailingWith(failure).authenticate(request, response), failure.toString());
+
+            assertEquals(503, error.getHttpStatus());
+            assertEquals(ErrorCode.InternalError, error.getErrorCode());
+            assertEquals("The access token cannot be verified now.", error.getMessage());
+            assertNull(response.getHeader("WWW-Authenticate"), "the token was not judged, so no challenge calls it invalid");
+        }
+    }
+
+    @Test
+    public void testFessTokenModeLogsOneWarnLineWhenTheTokenCannotBeLookedUp() {
+        final FessTokenAuthenticator authenticator =
+                tokenLookupFailingWith(engineUnreachable(new java.net.UnknownHostException("search01")));
+        final MockletHttpServletRequestImpl request = McpHttpTestSupport.newRequest("POST", "/mcp");
+        request.addHeader("Authorization", "Bearer s3cret-token");
+        final MockletHttpServletResponseImpl response = McpHttpTestSupport.newResponse(request);
+
+        final List<LogEvent> events = LogCapture.capture(FessTokenAuthenticator.class,
+                () -> assertThrows(McpError.class, () -> authenticator.authenticate(request, response)));
+
+        final List<LogEvent> warnings = events.stream().filter(e -> e.getLevel().isMoreSpecificThan(Level.WARN)).toList();
+        assertEquals(1, warnings.size(), events.toString());
+        assertEquals("[MCP] Could not verify an access token: java.net.UnknownHostException: search01",
+                warnings.get(0).getMessage().getFormattedMessage());
+        assertNull(warnings.get(0).getThrown(), "no stack trace at WARN");
+        assertTrue(events.stream().anyMatch(e -> e.getLevel() == Level.DEBUG && e.getThrown() instanceof CurlException),
+                "the stack trace is kept at DEBUG");
+        assertTrue(events.stream().noneMatch(e -> e.getMessage().getFormattedMessage().contains("s3cret-token")), events.toString());
+    }
+
+    @Test
+    public void testFessTokenModeDoesNotSwallowOtherLookupFailures() {
+        final IllegalStateException failure = new IllegalStateException("something else");
+        final MockletHttpServletRequestImpl request = McpHttpTestSupport.newRequest("POST", "/mcp");
+        request.addHeader("Authorization", "Bearer abc123");
+        final MockletHttpServletResponseImpl response = McpHttpTestSupport.newResponse(request);
+
+        assertSame(failure,
+                assertThrows(IllegalStateException.class, () -> tokenLookupFailingWith(failure).authenticate(request, response)));
     }
 
     @Test
