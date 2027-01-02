@@ -26,7 +26,7 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.codelibs.fess.exception.SearchEngineUnavailableException;
+import org.codelibs.fess.api.v2.V2EnvelopeWriter;
 import org.codelibs.fess.helper.SearchHelper;
 import org.codelibs.fess.mylasta.direction.FessConfig;
 import org.codelibs.fess.plugin.webapp.mcp.ErrorCode;
@@ -141,9 +141,12 @@ public class ResourcesReadHandler extends AbstractCacheableHandler {
             if (matcher.matches()) {
                 try {
                     result = buildDocumentResource(matcher.group(1));
-                } catch (final SearchEngineUnavailableException e) {
+                } catch (final RuntimeException e) {
+                    if (!V2EnvelopeWriter.isSearchEngineUnavailable(e)) {
+                        throw e;
+                    }
                     // A resource has no isError result, so this is a JSON-RPC internal error.
-                    logger.warn("[MCP] resources/read could not be answered: {}", e.getMessage());
+                    logger.warn("[MCP] resources/read could not be answered: {}", ToolsCallHandler.unavailableReason(e));
                     if (logger.isDebugEnabled()) {
                         logger.debug("[MCP] resources/read failure", e);
                     }

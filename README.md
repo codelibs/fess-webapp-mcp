@@ -1130,10 +1130,16 @@ by sending `q=foo AND`.
 **A search engine that cannot serve the request is not an unexpected failure either.** When it rejects a
 request for lack of capacity (429/503), the index is closed, or (Fess 15.11) it does not answer within
 `index.search.timeout`, `search` and `get_document` answer with an `isError: true` result saying that search
-is temporarily unavailable and to retry later. A `resources/read` of `fess://document/{doc_id}`, which has no
-`isError` result, answers `-32603` at HTTP 200 with the same text. The plugin logs one **WARN** line without
-a stack trace (the trace is at DEBUG), in addition to the WARN in which Fess logs the engine's reason. A search
-engine that cannot be reached at all is reported as before.
+is temporarily unavailable and to retry later. When the engine cannot be reached at all, `get_document` answers
+the same, while `search` returns its [`partial`](#reading-a-search-result) result. A `resources/read` of
+`fess://document/{doc_id}`, which has no `isError` result, answers `-32603` at HTTP 200 with the same text. The
+plugin logs one **WARN** line without a stack trace (the trace is at DEBUG). For a refusal, Fess also logs the
+engine's reason; for an unreachable engine, the plugin's line names the cause.
+
+`mcp.auth.mode=fess_token` and `fess_oauth` first look the access token up in the search engine. When the engine
+cannot be reached, or refuses that lookup (429/503), the request gets **HTTP 503** with the JSON-RPC error
+`-32603` `The access token cannot be verified now.` rather than an `isError` result: nothing is authenticated,
+and no method or tool runs.
 
 **Caller-directed errors are not redacted.** `-32700`, `-32600`, `-32601`, and `-32602` pass through verbatim,
 because those messages are written by this plugin and name nothing but the offending argument:

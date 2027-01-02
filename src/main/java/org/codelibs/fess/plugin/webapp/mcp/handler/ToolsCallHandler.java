@@ -25,12 +25,14 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.codelibs.fess.api.v2.V2EnvelopeWriter;
 import org.codelibs.fess.exception.InvalidQueryException;
 import org.codelibs.fess.exception.ResultOffsetExceededException;
 import org.codelibs.fess.exception.SearchEngineUnavailableException;
 import org.codelibs.fess.mylasta.action.FessMessages;
 import org.codelibs.fess.plugin.webapp.exception.McpApiException;
 import org.codelibs.fess.plugin.webapp.mcp.ErrorCode;
+import org.codelibs.fess.plugin.webapp.mcp.RootCause;
 import org.codelibs.fess.plugin.webapp.mcp.auth.PermissionGate;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpCallContext;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpError;
@@ -77,8 +79,9 @@ import org.lastaflute.web.validation.VaMessenger;
  *       than WARN: the stack trace is not evidence of a server fault, and an unauthenticated
  *       caller could otherwise drive an unbounded volume of it by sending {@code "foo AND"}.</li>
  *   <li><b>A search the search engine cannot serve right now is answered with fixed text.</b> A
- *       {@link SearchEngineUnavailableException} is neither the caller's fault nor a bug, so the
- *       {@code isError: true} result carries {@value #SEARCH_UNAVAILABLE_TEXT} and the log gets
+ *       failure {@link V2EnvelopeWriter#isSearchEngineUnavailable} recognises (the engine cannot be
+ *       reached, refuses the search, or does not answer in time) is neither the caller's fault nor
+ *       a bug, so the {@code isError: true} result carries {@value #SEARCH_UNAVAILABLE_TEXT} and the log gets
  *       one WARN line, with the stack trace at DEBUG.</li>
  *   <li><b>Everything else is replaced with a correlation id.</b> An {@code InternalError}
  *       (-32603) or an exception that escaped a tool entirely is describing a *server-side*
@@ -369,19 +372,20 @@ public class ToolsCallHandler implements McpMethodHandler {
             result.put("content", List.of(Map.of("type", "text", "text", text)));
             result.put("isError", true);
             return result;
-        } catch (final SearchEngineUnavailableException e) {
-            // The search engine refused the search (429/503, a closed index) or did not answer in
-            // time. The catch-all below would report a correlation id, which an agent cannot tell
-            // from a bug, and write a stack trace per call for as long as the outage lasts.
-            logger.warn("[MCP] Tool '{}' could not be answered: {}", name, e.getMessage());
-            if (logger.isDebugEnabled()) {
-                logger.debug("[MCP] Tool '{}' failure", name, e);
-            }
-            final Map<String, Object> result = new LinkedHashMap<>();
-            result.put("content", List.of(Map.of("type", "text", "text", SEARCH_UNAVAILABLE_TEXT)));
-            result.put("isError", true);
-            return result;
         } catch (final Exception e) {
+            if (V2EnvelopeWriter.isSearchEngineUnavailable(e)) {
+                // The search engine cannot be reached, refused the search (429/503, a closed index)
+                // or did not answer in time. A correlation id is something an agent cannot tell from
+                // a bug, and its stack trace would be written per call for as long as the outage lasts.
+                logger.warn("[MCP] Tool '{}' could not be answered: {}", name, unavailableReason(e));
+                if (logger.isDebugEnabled()) {
+                    logger.debug("[MCP] Tool '{}' failure", name, e);
+                }
+                final Map<String, Object> result = new LinkedHashMap<>();
+                result.put("content", List.of(Map.of("type", "text", "text", SEARCH_UNAVAILABLE_TEXT)));
+                result.put("isError", true);
+                return result;
+            }
             // Unexpected: whatever this is, its message was written by code outside this plugin
             // and may embed backend internals (an OpenSearch DSL with role filters, a JVM cast
             // message naming loaded classes, a file path). The caller gets the correlation id
@@ -417,6 +421,18 @@ public class ToolsCallHandler implements McpMethodHandler {
         case ParseError, InvalidRequest, MethodNotFound, InvalidParams -> true;
         default -> false;
         };
+    }
+
+    /**
+     * Returns the one-line reason to log when the search engine is unavailable. Fess words its own
+     * refusal and has already logged the engine's detail; a connection failure reaches this plugin
+     * unlogged, so the class and message of its innermost cause are named.
+     *
+     * @param e a failure {@link V2EnvelopeWriter#isSearchEngineUnavailable} recognises
+     * @return the reason
+     */
+    protected static String unavailableReason(final Exception e) {
+        return e instanceof SearchEngineUnavailableException ? e.getMessage() : RootCause.describe(e);
     }
 
     /**
