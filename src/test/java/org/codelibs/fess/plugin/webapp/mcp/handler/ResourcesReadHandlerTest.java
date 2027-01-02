@@ -16,6 +16,7 @@
 package org.codelibs.fess.plugin.webapp.mcp.handler;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -23,10 +24,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.core.LogEvent;
+import org.codelibs.fess.exception.SearchEngineUnavailableException;
+import org.codelibs.fess.helper.SearchHelper;
+import org.codelibs.fess.mylasta.action.FessUserBean;
+import org.codelibs.fess.mylasta.direction.FessConfig;
 import org.codelibs.fess.plugin.webapp.mcp.ErrorCode;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpCallContext;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpError;
 import org.codelibs.fess.plugin.webapp.mcp.tool.IndexStatsTool;
+import org.dbflute.optional.OptionalEntity;
+import org.dbflute.optional.OptionalThing;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -197,5 +206,75 @@ public class ResourcesReadHandlerTest {
         // a message identifying the requested URI instead of silently succeeding with nothing.
         final McpError error = assertThrows(McpError.class, () -> handler.handle(contextWithUri("fess://unknown/thing")));
         assertTrue(error.getMessage().contains("fess://unknown/thing"));
+    }
+
+    /** A handler whose document lookup is refused by the search engine. */
+    private static ResourcesReadHandler refusedBySearchEngine() {
+        return new ResourcesReadHandler(new UngatedIndexStatsTool()) {
+            @Override
+            protected FessConfig getFessConfig() {
+                return new FessConfig.SimpleImpl() {
+                    private static final long serialVersionUID = 1L;
+
+                    @Override
+                    public String getIndexFieldTitle() {
+                        return "title";
+                    }
+
+                    @Override
+                    public String getIndexFieldContent() {
+                        return "content";
+                    }
+
+                    @Override
+                    public String getIndexFieldUrl() {
+                        return "url";
+                    }
+
+                    @Override
+                    public String getIndexFieldDocId() {
+                        return "doc_id";
+                    }
+                };
+            }
+
+            @Override
+            protected SearchHelper getSearchHelper() {
+                return new SearchHelper() {
+                    @Override
+                    public OptionalEntity<Map<String, Object>> getDocumentByDocId(final String docId, final String[] fields,
+                            final OptionalThing<FessUserBean> userBean) {
+                        throw new SearchEngineUnavailableException("The search engine did not answer in time.",
+                                new IllegalStateException("timeout talking to es01"));
+                    }
+                };
+            }
+        };
+    }
+
+    @Test
+    public void testDocumentReadRefusedBySearchEngineIsReportedAsUnavailable() {
+        final McpError error = assertThrows(McpError.class, () -> refusedBySearchEngine().handle(contextWithUri("fess://document/doc1")));
+
+        assertEquals(200, error.getHttpStatus());
+        assertEquals(ErrorCode.InternalError, error.getErrorCode(), "not a not-found: the document may well exist");
+        assertTrue(error.getMessage().contains("temporarily unavailable"), error.getMessage());
+        assertTrue(error.getMessage().contains("retry later"), error.getMessage());
+        assertFalse(error.getMessage().contains("es01"), "the backend's message stays in the log: " + error.getMessage());
+    }
+
+    @Test
+    public void testDocumentReadRefusedBySearchEngineIsOneWarnLineWithTheStackTraceAtDebug() {
+        final List<LogEvent> events = LogCapture.capture(ResourcesReadHandler.class,
+                () -> assertThrows(McpError.class, () -> refusedBySearchEngine().handle(contextWithUri("fess://document/doc1"))));
+
+        final List<LogEvent> warnings = events.stream().filter(e -> e.getLevel().isMoreSpecificThan(Level.WARN)).toList();
+        assertEquals(1, warnings.size(), events.toString());
+        assertEquals(Level.WARN, warnings.get(0).getLevel());
+        assertEquals("[MCP] resources/read could not be answered: The search engine did not answer in time.",
+                warnings.get(0).getMessage().getFormattedMessage());
+        assertEquals(null, warnings.get(0).getThrown(), "no stack trace at WARN");
+        assertTrue(events.stream().anyMatch(e -> e.getLevel() == Level.DEBUG && e.getThrown() instanceof SearchEngineUnavailableException),
+                "the stack trace is kept at DEBUG");
     }
 }

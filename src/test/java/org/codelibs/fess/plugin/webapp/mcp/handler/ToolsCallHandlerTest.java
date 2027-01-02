@@ -29,12 +29,17 @@ import java.util.UUID;
 
 import jakarta.servlet.http.HttpServletResponse;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.core.LogEvent;
+import org.codelibs.fess.entity.SearchRenderData;
 import org.codelibs.fess.exception.InvalidQueryException;
 import org.codelibs.fess.exception.ResultOffsetExceededException;
+import org.codelibs.fess.exception.SearchEngineUnavailableException;
 import org.codelibs.fess.plugin.webapp.exception.McpApiException;
 import org.codelibs.fess.plugin.webapp.mcp.ErrorCode;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpCallContext;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpError;
+import org.codelibs.fess.plugin.webapp.mcp.tool.GetDocumentTool;
 import org.codelibs.fess.plugin.webapp.mcp.tool.IndexStatsTool;
 import org.codelibs.fess.plugin.webapp.mcp.tool.McpTool;
 import org.codelibs.fess.plugin.webapp.mcp.tool.SearchTool;
@@ -690,4 +695,68 @@ public class ToolsCallHandlerTest {
                 org.codelibs.fess.mylasta.action.FessMessages.ERRORS_result_size_exceeded));
     }
 
+    private static SearchEngineUnavailableException searchEngineRefused() {
+        return new SearchEngineUnavailableException("The search engine is out of capacity.",
+                new IllegalStateException("circuit_breaking_exception at node es01"));
+    }
+
+    private static void assertReportedAsUnavailable(final Map<String, Object> result) {
+        assertEquals(Boolean.TRUE, result.get("isError"), result.toString());
+        assertFalse(result.containsKey("structuredContent"), "an error result carries no structuredContent: " + result);
+        final String text = (String) ((Map<?, ?>) ((List<?>) result.get("content")).get(0)).get("text");
+        assertTrue(text.contains("temporarily unavailable"), text);
+        assertTrue(text.contains("retry later"), text);
+        assertFalse(text.contains("error_code"), "this is not an unexpected failure: " + text);
+        assertFalse(text.contains("es01"), "the backend's message stays in the log: " + text);
+    }
+
+    @Test
+    public void testSearchRefusedBySearchEngineIsReportedAsUnavailable() {
+        final SearchTool tool = new SearchTool() {
+            @Override
+            protected List<Map<String, Object>> executeSearch(final Map<String, Object> arguments, final SearchRenderData data) {
+                throw searchEngineRefused();
+            }
+        };
+        final ToolsCallHandler handler = new ToolsCallHandler(List.of(tool));
+
+        assertReportedAsUnavailable(handler.handle(contextWithParams(Map.of("name", "search", "arguments", Map.of("q", "fess")))));
+    }
+
+    @Test
+    public void testGetDocumentRefusedBySearchEngineIsReportedAsUnavailable() {
+        final GetDocumentTool tool = new GetDocumentTool() {
+            @Override
+            protected Map<String, Object> executeGetDocument(final String docId) {
+                throw searchEngineRefused();
+            }
+        };
+        final ToolsCallHandler handler = new ToolsCallHandler(List.of(tool));
+
+        assertReportedAsUnavailable(
+                handler.handle(contextWithParams(Map.of("name", "get_document", "arguments", Map.of("doc_id", "abc123")))));
+    }
+
+    @Test
+    public void testSearchEngineUnavailableIsOneWarnLineWithTheStackTraceAtDebug() {
+        final StubTool tool = new StubTool() {
+            @Override
+            public Map<String, Object> call(final Map<String, Object> arguments, final McpCallContext context) {
+                throw searchEngineRefused();
+            }
+        };
+        final ToolsCallHandler handler = new ToolsCallHandler(List.of(tool));
+
+        final List<LogEvent> events =
+                LogCapture.capture(ToolsCallHandler.class, () -> handler.handle(contextWithParams(Map.of("name", "echo"))));
+
+        final List<LogEvent> warnings = events.stream().filter(e -> e.getLevel().isMoreSpecificThan(Level.WARN)).toList();
+        assertEquals(1, warnings.size(), events.toString());
+        assertEquals(Level.WARN, warnings.get(0).getLevel());
+        assertEquals("[MCP] Tool 'echo' could not be answered: The search engine is out of capacity.",
+                warnings.get(0).getMessage().getFormattedMessage());
+        assertEquals(null, warnings.get(0).getThrown(), "no stack trace at WARN");
+        assertTrue(events.stream().anyMatch(e -> e.getLevel() == Level.DEBUG && e.getThrown() instanceof SearchEngineUnavailableException),
+                "the stack trace is kept at DEBUG");
+    }
 }

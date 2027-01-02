@@ -1070,7 +1070,7 @@ a wrong-typed tool argument, or an inbound `cursor`.
 | -32600 | Invalid Request | Not a valid Request object (for example an explicit `"id": null`) |
 | -32601 | Method not found | Unknown method, including the retired `initialize` and `ping` |
 | -32602 | Invalid params | Invalid parameters; also an unknown, gated, or otherwise unusable tool/prompt/resource, a tool argument whose JSON type disagrees with `inputSchema`, and a non-null inbound `cursor` |
-| -32603 | Internal error | Internal JSON-RPC error; also a tool reporting a server-side failure, whose message is always the fixed `Tool execution failed (error_code:<uuid>)` |
+| -32603 | Internal error | Internal JSON-RPC error; also a tool reporting a server-side failure, whose message is always the fixed `Tool execution failed (error_code:<uuid>)`, and a document `resources/read` while [search is unavailable](#tool-errors) |
 | -32000 | RateLimited | `mcp.rate.limit.per.minute` exceeded. Always paired with HTTP 429, a `Retry-After` header, and `data.retryAfterSeconds`. This number sits in the range the MCP schema marks implementation-defined (`-32000`–`-32019`), which receivers are told not to give cross-implementation meaning — **key off the HTTP status and `Retry-After`, not the code.** The `2026-07-28` text is not consistent about that range: `schema.ts` calls it implementation-defined, while the base protocol page calls it legacy and asks new implementations not to use it, so a later revision may settle it either way. |
 | -32020 | HeaderMismatch | A required metadata header is missing, duplicated, or disagrees with the body. A missing or incomplete `params._meta` is `-32602` instead: the specification scopes this code to the header layer. |
 | -32021 | MissingRequiredClientCapability | Defined by this server but **never emitted** — nothing here currently requires an optional client capability. |
@@ -1126,6 +1126,14 @@ The text comes from Fess's own end-user message bundle — the same strings the 
 `Could not process the specified query.` These are logged at **DEBUG**, not WARN: the stack trace is not
 evidence of a server fault, and logging one per request would let any caller drive an unbounded volume of it
 by sending `q=foo AND`.
+
+**A search engine that cannot serve the request is not an unexpected failure either.** When it rejects a
+request for lack of capacity (429/503), the index is closed, or (Fess 15.11) it does not answer within
+`index.search.timeout`, `search` and `get_document` answer with an `isError: true` result saying that search
+is temporarily unavailable and to retry later. A `resources/read` of `fess://document/{doc_id}`, which has no
+`isError` result, answers `-32603` at HTTP 200 with the same text. The plugin logs one **WARN** line without
+a stack trace (the trace is at DEBUG), in addition to the WARN in which Fess logs the engine's reason. A search
+engine that cannot be reached at all is reported as before.
 
 **Caller-directed errors are not redacted.** `-32700`, `-32600`, `-32601`, and `-32602` pass through verbatim,
 because those messages are written by this plugin and name nothing but the offending argument:

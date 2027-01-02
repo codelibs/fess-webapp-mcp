@@ -27,6 +27,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.codelibs.fess.exception.InvalidQueryException;
 import org.codelibs.fess.exception.ResultOffsetExceededException;
+import org.codelibs.fess.exception.SearchEngineUnavailableException;
 import org.codelibs.fess.mylasta.action.FessMessages;
 import org.codelibs.fess.plugin.webapp.exception.McpApiException;
 import org.codelibs.fess.plugin.webapp.mcp.ErrorCode;
@@ -48,7 +49,7 @@ import org.lastaflute.web.validation.VaMessenger;
  *
  * <h2>What a failing tool is allowed to tell the caller</h2>
  * <p>
- * A tool failure reaches the caller through one of three shapes, and none may echo an
+ * A tool failure reaches the caller through one of four shapes, and none may echo an
  * exception message this plugin did not author:
  * </p>
  * <ul>
@@ -75,6 +76,10 @@ import org.lastaflute.web.validation.VaMessenger;
  *       closed. These are logged at DEBUG rather
  *       than WARN: the stack trace is not evidence of a server fault, and an unauthenticated
  *       caller could otherwise drive an unbounded volume of it by sending {@code "foo AND"}.</li>
+ *   <li><b>A search the search engine cannot serve right now is answered with fixed text.</b> A
+ *       {@link SearchEngineUnavailableException} is neither the caller's fault nor a bug, so the
+ *       {@code isError: true} result carries {@value #SEARCH_UNAVAILABLE_TEXT} and the log gets
+ *       one WARN line, with the stack trace at DEBUG.</li>
  *   <li><b>Everything else is replaced with a correlation id.</b> An {@code InternalError}
  *       (-32603) or an exception that escaped a tool entirely is describing a *server-side*
  *       failure, and its message routinely embeds text this plugin never wrote. Two verified
@@ -111,6 +116,10 @@ public class ToolsCallHandler implements McpMethodHandler {
 
     /** Returned when an {@link InvalidQueryException} carries no resolvable message code. */
     protected static final String FALLBACK_INVALID_QUERY = "The given query is invalid.";
+
+    /** Returned when the search engine cannot serve a request now: a server-side failure that a retry may clear. */
+    protected static final String SEARCH_UNAVAILABLE_TEXT = "Search is temporarily unavailable: the search engine could not "
+            + "complete the request. This is a server-side failure, not an empty result; retry later.";
 
     /** The tools this handler can invoke. */
     private final List<McpTool> tools;
@@ -358,6 +367,18 @@ public class ToolsCallHandler implements McpMethodHandler {
             final String text = resolveCallerMessage(messages -> messages.addErrorsResultSizeExceeded(UserMessages.GLOBAL_PROPERTY_KEY));
             final Map<String, Object> result = new LinkedHashMap<>();
             result.put("content", List.of(Map.of("type", "text", "text", text)));
+            result.put("isError", true);
+            return result;
+        } catch (final SearchEngineUnavailableException e) {
+            // The search engine refused the search (429/503, a closed index) or did not answer in
+            // time. The catch-all below would report a correlation id, which an agent cannot tell
+            // from a bug, and write a stack trace per call for as long as the outage lasts.
+            logger.warn("[MCP] Tool '{}' could not be answered: {}", name, e.getMessage());
+            if (logger.isDebugEnabled()) {
+                logger.debug("[MCP] Tool '{}' failure", name, e);
+            }
+            final Map<String, Object> result = new LinkedHashMap<>();
+            result.put("content", List.of(Map.of("type", "text", "text", SEARCH_UNAVAILABLE_TEXT)));
             result.put("isError", true);
             return result;
         } catch (final Exception e) {
