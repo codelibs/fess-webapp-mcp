@@ -28,10 +28,12 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.codelibs.core.misc.Pair;
 import org.codelibs.fess.api.WebApiManager;
+import org.codelibs.fess.api.v2.V2EnvelopeWriter;
 import org.codelibs.fess.entity.FessUser;
 import org.codelibs.fess.mylasta.action.FessUserBean;
 import org.codelibs.fess.plugin.webapp.mcp.OriginValidator;
 import org.codelibs.fess.plugin.webapp.mcp.RateLimiter;
+import org.codelibs.fess.plugin.webapp.mcp.RootCause;
 import org.codelibs.fess.plugin.webapp.mcp.json.Json;
 import org.codelibs.fess.plugin.webapp.mcp.oauth.OAuthException;
 import org.codelibs.fess.plugin.webapp.mcp.oauth.OAuthPages;
@@ -151,7 +153,15 @@ public class McpOAuthApiManager implements WebApiManager {
                 json(response, e.getStatus(), Map.of("error", e.getError(), "error_description", e.getMessage()));
             }
         } catch (final Throwable t) {
-            logger.warn("[MCP] OAuth request failed. path={}", path, t);
+            if (V2EnvelopeWriter.isSearchEngineUnavailable(t)) {
+                // Anyone can repeat these requests during an outage: no stack trace for each of them.
+                logger.warn("[MCP] OAuth request failed. path={}: {}", path, RootCause.describe(t));
+                if (logger.isDebugEnabled()) {
+                    logger.debug("[MCP] OAuth request failure. path={}", path, t);
+                }
+            } else {
+                logger.warn("[MCP] OAuth request failed. path={}", path, t);
+            }
             json(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE,
                     Map.of("error", "temporarily_unavailable", "error_description", "The request could not be processed."));
         }

@@ -34,6 +34,7 @@ import org.codelibs.fess.helper.SuggestHelper;
 import org.codelibs.fess.mylasta.direction.FessConfig;
 import org.codelibs.fess.plugin.webapp.exception.McpApiException;
 import org.codelibs.fess.plugin.webapp.mcp.ErrorCode;
+import org.codelibs.fess.plugin.webapp.mcp.RootCause;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpCallContext;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpError;
 import org.codelibs.fess.suggest.entity.SuggestItem;
@@ -50,7 +51,7 @@ public class SuggestTool implements McpTool {
     private static final Logger logger = LogManager.getLogger(SuggestTool.class);
 
     /** Returned when the suggest index cannot answer: a server-side failure, not an empty result. */
-    static final String UNAVAILABLE_TEXT = "Suggestions are unavailable: the server could not complete the suggest request. "
+    public static final String UNAVAILABLE_TEXT = "Suggestions are unavailable: the server could not complete the suggest request. "
             + "This is a server-side failure, not an empty result; retry later.";
 
     /**
@@ -145,7 +146,7 @@ public class SuggestTool implements McpTool {
             // lasts. Say that the server failed and that it is not an empty answer; the operator
             // gets one line with the cause.
             if (logger.isWarnEnabled()) {
-                logger.warn("[MCP] suggest could not be answered: {}", rootCauseMessage(e));
+                logger.warn("[MCP] suggest could not be answered: {}", RootCause.describe(e));
             }
             if (logger.isDebugEnabled()) {
                 logger.debug("[MCP] suggest failure", e);
@@ -204,26 +205,6 @@ public class SuggestTool implements McpTool {
             }
         }
         return texts;
-    }
-
-    /**
-     * Returns the message of the innermost cause, which names what actually failed (for example
-     * the refused connection) rather than the wrapper's "Failed to execute request".
-     *
-     * @param e the failure
-     * @return the innermost non-null message, or the failure's own class name
-     */
-    static String rootCauseMessage(final Throwable e) {
-        String message = e.getClass().getName();
-        for (Throwable t = e; t != null; t = t.getCause()) {
-            if (t.getMessage() != null) {
-                message = t.getMessage();
-            }
-            if (t.getCause() == t) {
-                break;
-            }
-        }
-        return message;
     }
 
     /**

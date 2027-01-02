@@ -27,8 +27,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.core.LogEvent;
 import org.codelibs.fess.plugin.webapp.exception.McpApiException;
 import org.codelibs.fess.plugin.webapp.mcp.ErrorCode;
+import org.codelibs.fess.plugin.webapp.mcp.handler.LogCapture;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpCallContext;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpError;
 import org.codelibs.fess.suggest.entity.SuggestItem;
@@ -82,12 +85,20 @@ public class SuggestToolTest {
     }
 
     @Test
-    public void testRootCauseMessageNamesWhatFailed() {
-        assertEquals("Connection refused",
-                SuggestTool.rootCauseMessage(new org.codelibs.fess.suggest.exception.SuggesterException("Failed to execute request",
-                        new RuntimeException("wrapper", new java.net.ConnectException("Connection refused")))));
-        assertEquals("only", SuggestTool.rootCauseMessage(new RuntimeException("only")));
-        assertEquals(RuntimeException.class.getName(), SuggestTool.rootCauseMessage(new RuntimeException()));
+    public void testTheWarnLineNamesTheClassOfTheCauseAndTheStackTraceIsAtDebug() {
+        // The message of an unknown host is nothing but the host name.
+        final RuntimeException failure =
+                new org.codelibs.fess.suggest.exception.SuggesterException("Failed to execute request", new org.codelibs.curl.CurlException(
+                        "Failed to access to http://search01:9200/fess.suggest/_search", new java.net.UnknownHostException("search01")));
+
+        final List<LogEvent> events = LogCapture.capture(SuggestTool.class, () -> failingWith(failure).call(Map.of("q", "pad"), null));
+
+        final List<LogEvent> warnings = events.stream().filter(e -> e.getLevel().isMoreSpecificThan(Level.WARN)).toList();
+        assertEquals(1, warnings.size(), events.toString());
+        assertEquals("[MCP] suggest could not be answered: java.net.UnknownHostException: search01",
+                warnings.get(0).getMessage().getFormattedMessage());
+        assertEquals(null, warnings.get(0).getThrown(), "no stack trace at WARN");
+        assertTrue(events.stream().anyMatch(e -> e.getLevel() == Level.DEBUG && e.getThrown() == failure), events.toString());
     }
 
     @Test

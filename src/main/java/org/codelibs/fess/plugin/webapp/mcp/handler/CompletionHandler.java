@@ -24,13 +24,19 @@ import java.util.stream.Collectors;
 
 import jakarta.servlet.http.HttpServletResponse;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.codelibs.core.lang.StringUtil;
+import org.codelibs.fess.api.v2.V2EnvelopeWriter;
 import org.codelibs.fess.entity.SearchRequestParams.SearchRequestType;
 import org.codelibs.fess.helper.SuggestHelper;
 import org.codelibs.fess.plugin.webapp.mcp.ErrorCode;
+import org.codelibs.fess.plugin.webapp.mcp.RootCause;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpCallContext;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpError;
+import org.codelibs.fess.plugin.webapp.mcp.tool.SuggestTool;
 import org.codelibs.fess.suggest.entity.SuggestItem;
+import org.codelibs.fess.suggest.exception.SuggesterException;
 import org.codelibs.fess.suggest.request.suggest.SuggestRequestBuilder;
 import org.codelibs.fess.suggest.request.suggest.SuggestResponse;
 import org.codelibs.fess.util.ComponentUtil;
@@ -46,6 +52,8 @@ import org.codelibs.fess.util.ComponentUtil;
  * </p>
  */
 public class CompletionHandler implements McpMethodHandler {
+
+    private static final Logger logger = LogManager.getLogger(CompletionHandler.class);
 
     /**
      * Creates a {@code completion/complete} handler.
@@ -110,7 +118,20 @@ public class CompletionHandler implements McpMethodHandler {
                 if (argValue.isEmpty()) {
                     return buildCompletionResult(List.of(), 0, false);
                 }
-                return completeViaSuggest(argValue);
+                try {
+                    return completeViaSuggest(argValue);
+                } catch (final RuntimeException e) {
+                    // The failure the suggest tool reports, or an engine that fails while the request is built.
+                    if (!(e instanceof SuggesterException || V2EnvelopeWriter.isSearchEngineUnavailable(e))) {
+                        throw e;
+                    }
+                    logger.warn("[MCP] completion/complete could not be answered: {}", RootCause.describe(e));
+                    if (logger.isDebugEnabled()) {
+                        logger.debug("[MCP] completion/complete failure", e);
+                    }
+                    // A completion result has no isError, and no candidates would say that none exist.
+                    throw new McpError(HttpServletResponse.SC_OK, ErrorCode.InternalError, SuggestTool.UNAVAILABLE_TEXT);
+                }
             }
 
             // advanced_search.sort -> prefix filter over the sort values this deployment accepts

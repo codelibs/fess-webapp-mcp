@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.net.ConnectException;
 import java.util.Collections;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -28,11 +29,16 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.core.LogEvent;
+import org.codelibs.curl.CurlException;
 import org.codelibs.fess.plugin.webapp.mcp.ErrorCode;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpCallContext;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpError;
 import org.codelibs.fess.suggest.entity.SuggestItem;
+import org.codelibs.fess.suggest.exception.SuggesterException;
 import org.codelibs.fess.suggest.request.suggest.SuggestRequestBuilder;
 import org.junit.jupiter.api.Test;
 
@@ -69,6 +75,75 @@ public class CompletionHandlerTest {
 
     private McpCallContext contextWithParams(final Map<String, Object> params) {
         return new McpCallContext(null, null, params);
+    }
+
+    private McpCallContext queryCompletion() {
+        return contextWithParams(
+                Map.of("ref", Map.of("type", "ref/prompt", "name", "basic_search"), "argument", Map.of("name", "query", "value", "fe")));
+    }
+
+    private static CurlException connectionRefused() {
+        return new CurlException("Failed to access to http://es01:9200/fess.suggest/_search", new ConnectException("Connection refused"));
+    }
+
+    /** Asserts the retryable error for {@code failure}, one WARN line and the stack trace at DEBUG. */
+    private void assertReportedAsUnavailable(final CompletionHandler failing, final RuntimeException failure) {
+        final AtomicReference<McpError> thrown = new AtomicReference<>();
+        final List<LogEvent> events = LogCapture.capture(CompletionHandler.class,
+                () -> thrown.set(assertThrows(McpError.class, () -> failing.handle(queryCompletion()))));
+
+        assertEquals(200, thrown.get().getHttpStatus());
+        assertEquals(ErrorCode.InternalError, thrown.get().getErrorCode());
+        assertTrue(thrown.get().getMessage().contains("server-side failure, not an empty result"), thrown.get().getMessage());
+        assertFalse(thrown.get().getMessage().contains("es01"), "the backend's message stays in the log");
+        final List<LogEvent> warnings = events.stream().filter(e -> e.getLevel().isMoreSpecificThan(Level.WARN)).toList();
+        assertEquals(1, warnings.size(), events.toString());
+        assertEquals("[MCP] completion/complete could not be answered: java.net.ConnectException: Connection refused",
+                warnings.get(0).getMessage().getFormattedMessage());
+        assertEquals(null, warnings.get(0).getThrown(), "no stack trace at WARN");
+        assertTrue(events.stream().anyMatch(e -> e.getLevel() == Level.DEBUG && e.getThrown() == failure), events.toString());
+    }
+
+    @Test
+    public void testASuggestBackendFailureIsARetryableInternalError() {
+        final RuntimeException failure = new SuggesterException("An error occurred during the deferred computation.", connectionRefused());
+
+        assertReportedAsUnavailable(new CompletionHandler() {
+            @Override
+            protected Map<String, Object> completeViaSuggest(final String query) {
+                throw failure;
+            }
+        }, failure);
+    }
+
+    @Test
+    public void testAnUnreachableEngineDuringTheRoleLookupIsReportedTheSameWay() {
+        // With mcp.auth.mode=none a bearer token sent anyway is looked up while the request is built.
+        final RuntimeException failure = connectionRefused();
+
+        assertReportedAsUnavailable(new CompletionHandler() {
+            @Override
+            protected SuggestRequestBuilder newSuggestRequestBuilder() {
+                return new SuggestRequestBuilder(null, null, null);
+            }
+
+            @Override
+            protected Set<String> getCallerRoles() {
+                throw failure;
+            }
+        }, failure);
+    }
+
+    @Test
+    public void testAnUnexpectedCompletionFailureStillPropagates() {
+        final CompletionHandler failing = new CompletionHandler() {
+            @Override
+            protected Map<String, Object> completeViaSuggest(final String query) {
+                throw new IllegalStateException("something else");
+            }
+        };
+
+        assertThrows(IllegalStateException.class, () -> failing.handle(queryCompletion()));
     }
 
     @Test

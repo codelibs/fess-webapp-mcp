@@ -20,20 +20,28 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.net.ConnectException;
+import java.net.UnknownHostException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.core.LogEvent;
 import org.codelibs.core.misc.Pair;
+import org.codelibs.curl.CurlException;
 import org.codelibs.fess.plugin.webapp.mcp.auth.FessOAuthAuthenticator;
 import org.codelibs.fess.plugin.webapp.mcp.auth.McpPrincipal;
+import org.codelibs.fess.plugin.webapp.mcp.handler.LogCapture;
 import org.codelibs.fess.plugin.webapp.mcp.json.Json;
 import org.codelibs.fess.plugin.webapp.mcp.oauth.InMemoryOAuthStore;
 import org.codelibs.fess.plugin.webapp.mcp.oauth.OAuthServer;
 import org.codelibs.fess.plugin.webapp.mcp.oauth.OAuthServerConfig;
 import org.codelibs.fess.plugin.webapp.mcp.oauth.OAuthService;
 import org.codelibs.fess.plugin.webapp.mcp.protocol.McpError;
+import org.codelibs.fesen.opensearch.OpenSearchStatusException;
+import org.codelibs.fesen.opensearch.core.rest.RestStatus;
 import org.dbflute.utflute.mocklet.MockletHttpServletRequestImpl;
 import org.dbflute.utflute.mocklet.MockletHttpServletResponseImpl;
 import org.junit.jupiter.api.Test;
@@ -112,6 +120,45 @@ public class McpFessOAuthModeTest {
         store.failure = null;
         issuer = null;
         assertEquals(503, authenticate("Bearer fmcp_at_good", response).getHttpStatus());
+    }
+
+    /** The one WARN of a token verification that failed with {@code failure}. */
+    private LogEvent warningOfAVerificationFailingWith(final RuntimeException failure, final List<LogEvent> events) {
+        store.failure = failure;
+        final MockletHttpServletResponseImpl[] response = new MockletHttpServletResponseImpl[1];
+        events.addAll(LogCapture.capture(FessOAuthAuthenticator.class,
+                () -> assertEquals(503, authenticate("Bearer fmcp_at_good", response).getHttpStatus())));
+        final List<LogEvent> warnings = events.stream().filter(e -> e.getLevel().isMoreSpecificThan(Level.WARN)).toList();
+        assertEquals(1, warnings.size(), events.toString());
+        assertEquals(Level.WARN, warnings.get(0).getLevel());
+        return warnings.get(0);
+    }
+
+    @Test
+    public void testAnUnavailableSearchEngineIsOneWarnLineWithTheStackTraceAtDebug() {
+        putToken("fmcp_at_good");
+        final Map<RuntimeException, String> failures =
+                Map.of(new CurlException("Failed to access to http://search01:9200/_doc/x", new UnknownHostException("search01")),
+                        "java.net.UnknownHostException: search01",
+                        new CurlException("Failed to access to http://es01:9200/_doc/x", new ConnectException("Connection refused")),
+                        "java.net.ConnectException: Connection refused",
+                        new OpenSearchStatusException("no shard available", RestStatus.SERVICE_UNAVAILABLE, (Throwable) null),
+                        "OpenSearchStatusException[no shard available]");
+        failures.forEach((failure, cause) -> {
+            final List<LogEvent> events = new java.util.ArrayList<>();
+            final LogEvent warning = warningOfAVerificationFailingWith(failure, events);
+            assertEquals("[MCP] Could not verify an access token: " + cause, warning.getMessage().getFormattedMessage());
+            assertEquals(null, warning.getThrown(), "no stack trace at WARN");
+            assertTrue(events.stream().anyMatch(e -> e.getLevel() == Level.DEBUG && e.getThrown() == failure), events.toString());
+        });
+    }
+
+    @Test
+    public void testAnUnexpectedVerificationFailureKeepsItsStackTraceAtWarn() {
+        putToken("fmcp_at_good");
+        final RuntimeException failure = new IllegalStateException("something else");
+
+        assertEquals(failure, warningOfAVerificationFailingWith(failure, new java.util.ArrayList<>()).getThrown());
     }
 
     private McpApiManager manager(final String mode) {

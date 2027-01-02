@@ -22,7 +22,9 @@ import java.util.function.Supplier;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.codelibs.fess.api.v2.V2EnvelopeWriter;
 import org.codelibs.fess.plugin.webapp.mcp.ErrorCode;
+import org.codelibs.fess.plugin.webapp.mcp.RootCause;
 import org.codelibs.fess.plugin.webapp.mcp.oauth.OAuthException;
 import org.codelibs.fess.plugin.webapp.mcp.oauth.OAuthServer;
 import org.codelibs.fess.plugin.webapp.mcp.oauth.OAuthServerConfig;
@@ -72,7 +74,15 @@ public class FessOAuthAuthenticator implements McpAuthenticator {
             response.setHeader("WWW-Authenticate", challenge + ", error=\"invalid_token\"");
             throw new McpError(HttpServletResponse.SC_UNAUTHORIZED, ErrorCode.InvalidRequest, "The access token is invalid or expired.");
         } catch (final RuntimeException e) {
-            logger.warn("[MCP] Could not verify an access token.", e);
+            if (V2EnvelopeWriter.isSearchEngineUnavailable(e)) {
+                // Every request fails this way during an outage: no stack trace for each of them.
+                logger.warn("[MCP] Could not verify an access token: {}", RootCause.describe(e));
+                if (logger.isDebugEnabled()) {
+                    logger.debug("[MCP] Access token verification failure", e);
+                }
+            } else {
+                logger.warn("[MCP] Could not verify an access token.", e);
+            }
             throw unavailable("The access token cannot be verified now.");
         }
     }

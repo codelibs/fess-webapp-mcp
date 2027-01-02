@@ -959,6 +959,11 @@ The completion source depends on `ref.type` and the argument name:
 
 A missing `ref`, `argument`, `argument.name`, or (for `ref/prompt`) `ref.name` is `-32602`.
 
+When the suggest index cannot answer a `query` completion, the answer is not an empty `values` list but the
+JSON-RPC error `-32603` at HTTP 200, saying it is a server-side failure to retry later, and the plugin logs one
+WARN line naming the cause, with the stack trace at DEBUG. With `mcp.auth.mode=fess_token` or `fess_oauth`, a
+search engine that cannot be reached already fails the [access token lookup](#tool-errors).
+
 ```json
 {
   "jsonrpc": "2.0",
@@ -1016,9 +1021,10 @@ A missing `ref`, `argument`, `argument.name`, or (for `ref/prompt`) `ref.name` i
 | `q` | string | Yes | Query prefix to autocomplete |
 | `num` | integer | No | Number of suggestions (default 10), capped by `paging.search.page.max.size` |
 
-Returns `{"suggestions": [{"text": "..."}]}`. When the suggest index cannot answer — most often because the
-search engine is down — the result is `isError: true` with text saying it is a server-side failure rather than
-an empty result, and the cause is logged as one WARN line.
+Returns `{"suggestions": [{"text": "..."}]}`. When the suggest index cannot answer, the result is `isError: true`
+with text saying it is a server-side failure rather than an empty result, and the plugin logs one WARN line
+naming the cause, with the stack trace at DEBUG. With `mcp.auth.mode=fess_token` or `fess_oauth`, a search engine
+that cannot be reached already fails the [access token lookup](#tool-errors).
 
 ### `get_document`
 
@@ -1070,7 +1076,7 @@ a wrong-typed tool argument, or an inbound `cursor`.
 | -32600 | Invalid Request | Not a valid Request object (for example an explicit `"id": null`) |
 | -32601 | Method not found | Unknown method, including the retired `initialize` and `ping` |
 | -32602 | Invalid params | Invalid parameters; also an unknown, gated, or otherwise unusable tool/prompt/resource, a tool argument whose JSON type disagrees with `inputSchema`, and a non-null inbound `cursor` |
-| -32603 | Internal error | Internal JSON-RPC error; also a tool reporting a server-side failure, whose message is always the fixed `Tool execution failed (error_code:<uuid>)`, and a document `resources/read` while [search is unavailable](#tool-errors) |
+| -32603 | Internal error | Internal JSON-RPC error; also a tool reporting a server-side failure, whose message is always the fixed `Tool execution failed (error_code:<uuid>)`, a document `resources/read` while [search is unavailable](#tool-errors), and a `query` [completion](#completioncomplete) while the suggest index cannot answer |
 | -32000 | RateLimited | `mcp.rate.limit.per.minute` exceeded. Always paired with HTTP 429, a `Retry-After` header, and `data.retryAfterSeconds`. This number sits in the range the MCP schema marks implementation-defined (`-32000`–`-32019`), which receivers are told not to give cross-implementation meaning — **key off the HTTP status and `Retry-After`, not the code.** The `2026-07-28` text is not consistent about that range: `schema.ts` calls it implementation-defined, while the base protocol page calls it legacy and asks new implementations not to use it, so a later revision may settle it either way. |
 | -32020 | HeaderMismatch | A required metadata header is missing, duplicated, or disagrees with the body. A missing or incomplete `params._meta` is `-32602` instead: the specification scopes this code to the header layer. |
 | -32021 | MissingRequiredClientCapability | Defined by this server but **never emitted** — nothing here currently requires an optional client capability. |
@@ -1127,19 +1133,20 @@ The text comes from Fess's own end-user message bundle — the same strings the 
 evidence of a server fault, and logging one per request would let any caller drive an unbounded volume of it
 by sending `q=foo AND`.
 
-**A search engine that cannot serve the request is not an unexpected failure either.** When it rejects a
-request for lack of capacity (429/503), the index is closed, or (Fess 15.11) it does not answer within
+**A search engine that cannot serve the request is not an unexpected failure either.** This paragraph is about
+a request that has passed authentication; the next one is about the token lookup before it. When the engine
+rejects a request for lack of capacity (429/503), the index is closed, or (Fess 15.11) it does not answer within
 `index.search.timeout`, `search` and `get_document` answer with an `isError: true` result saying that search
 is temporarily unavailable and to retry later. When the engine cannot be reached at all, `get_document` answers
 the same, while `search` returns its [`partial`](#reading-a-search-result) result. A `resources/read` of
-`fess://document/{doc_id}`, which has no `isError` result, answers `-32603` at HTTP 200 with the same text. The
-plugin logs one **WARN** line without a stack trace (the trace is at DEBUG). For a refusal, Fess also logs the
-engine's reason; for an unreachable engine, the plugin's line names the cause.
+`fess://document/{doc_id}`, which has no `isError` result, answers `-32603` at HTTP 200 with the same text. For
+each of these errors the plugin logs one **WARN** line without a stack trace (the trace is at DEBUG). For a
+refusal, Fess also logs the engine's reason; for an unreachable engine, the plugin's line names the cause.
 
 `mcp.auth.mode=fess_token` and `fess_oauth` first look the access token up in the search engine. When the engine
 cannot be reached, or refuses that lookup (429/503), the request gets **HTTP 503** with the JSON-RPC error
 `-32603` `The access token cannot be verified now.` rather than an `isError` result: nothing is authenticated,
-and no method or tool runs.
+and no method or tool runs. The plugin logs one **WARN** line naming the cause, with the stack trace at DEBUG.
 
 **Caller-directed errors are not redacted.** `-32700`, `-32600`, `-32601`, and `-32602` pass through verbatim,
 because those messages are written by this plugin and name nothing but the offending argument:
