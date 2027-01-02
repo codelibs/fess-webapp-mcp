@@ -24,6 +24,9 @@ import java.util.regex.Pattern;
 
 import jakarta.servlet.http.HttpServletResponse;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.codelibs.fess.exception.SearchEngineUnavailableException;
 import org.codelibs.fess.helper.SearchHelper;
 import org.codelibs.fess.mylasta.direction.FessConfig;
 import org.codelibs.fess.plugin.webapp.mcp.ErrorCode;
@@ -49,6 +52,8 @@ import org.codelibs.fesen.opensearch.common.xcontent.json.JsonXContent;
  * </p>
  */
 public class ResourcesReadHandler extends AbstractCacheableHandler {
+
+    private static final Logger logger = LogManager.getLogger(ResourcesReadHandler.class);
 
     /** The hot-reloadable system property key holding this result's TTL. */
     protected static final String TTL_CONFIG_KEY = "mcp.cache.read.ttl.ms";
@@ -134,7 +139,16 @@ public class ResourcesReadHandler extends AbstractCacheableHandler {
         } else {
             final Matcher matcher = DOCUMENT_URI.matcher(uri);
             if (matcher.matches()) {
-                result = buildDocumentResource(matcher.group(1));
+                try {
+                    result = buildDocumentResource(matcher.group(1));
+                } catch (final SearchEngineUnavailableException e) {
+                    // A resource has no isError result, so this is a JSON-RPC internal error.
+                    logger.warn("[MCP] resources/read could not be answered: {}", e.getMessage());
+                    if (logger.isDebugEnabled()) {
+                        logger.debug("[MCP] resources/read failure", e);
+                    }
+                    throw new McpError(HttpServletResponse.SC_OK, ErrorCode.InternalError, ToolsCallHandler.SEARCH_UNAVAILABLE_TEXT);
+                }
             } else {
                 // Never return an empty contents array for a resource that does not exist.
                 throw notFound(uri);
