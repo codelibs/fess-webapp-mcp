@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -30,12 +31,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.core.LogEvent;
+import org.codelibs.curl.CurlException;
 import org.codelibs.fess.entity.FessUser;
 import org.codelibs.fess.mylasta.action.FessUserBean;
+import org.codelibs.fess.plugin.webapp.mcp.handler.LogCapture;
 import org.codelibs.fess.plugin.webapp.mcp.json.Json;
 import org.codelibs.fess.plugin.webapp.mcp.oauth.InMemoryOAuthStore;
 import org.codelibs.fess.plugin.webapp.mcp.oauth.OAuthServer;
@@ -498,9 +504,41 @@ public class McpOAuthApiManagerTest {
         store.failure = new IllegalStateException("down");
         final MockletHttpServletRequestImpl request =
                 formRequest("/mcp-oauth/token", Map.of("grant_type", "refresh_token", "client_id", "a", "refresh_token", "b"));
-        final MockletHttpServletResponseImpl response = send(request);
-        assertEquals(503, response.getStatus());
-        assertNotNull(Json.parseObject(McpHttpTestSupport.bodyOf(response)).get("error"));
+        final AtomicReference<MockletHttpServletResponseImpl> response = new AtomicReference<>();
+        final List<LogEvent> events = LogCapture.capture(McpOAuthApiManager.class, () -> response.set(send(request)));
+        assertEquals(503, response.get().getStatus());
+        assertNotNull(Json.parseObject(McpHttpTestSupport.bodyOf(response.get())).get("error"));
+        // not an outage, so the stack trace stays at WARN
+        assertTrue(events.stream().anyMatch(e -> e.getLevel() == Level.WARN && e.getThrown() == store.failure), events.toString());
+    }
+
+    @Test
+    public void testAnUnavailableSearchEngineIsOneWarnLineWithTheStackTraceAtDebug() {
+        final CurlException failure =
+                new CurlException("Failed to access to http://search01:9200/_doc/x", new UnknownHostException("search01"));
+        store.failure = failure;
+        manager.body = "{\"redirect_uris\":[\"http://127.0.0.1/cb\"]}";
+        final MockletHttpServletRequestImpl registration = McpHttpTestSupport.newRequest("POST", "/mcp-oauth/register");
+        registration.setContentType("application/json");
+        final Map<String, MockletHttpServletRequestImpl> requests = Map.of("register", registration, "token",
+                formRequest("/mcp-oauth/token", Map.of("grant_type", "refresh_token", "client_id", "a", "refresh_token", "b")), "revoke",
+                formRequest("/mcp-oauth/revoke", Map.of("client_id", "a", "token", "b")), "authorize",
+                authorizeRequest(Map.of("client_id", "a")));
+
+        requests.forEach((path, request) -> {
+            final AtomicReference<MockletHttpServletResponseImpl> response = new AtomicReference<>();
+            final List<LogEvent> events = LogCapture.capture(McpOAuthApiManager.class, () -> response.set(send(request)));
+
+            assertEquals(503, response.get().getStatus(), path);
+            assertEquals(Map.of("error", "temporarily_unavailable", "error_description", "The request could not be processed."),
+                    Json.parseObject(McpHttpTestSupport.bodyOf(response.get())), path);
+            final List<LogEvent> warnings = events.stream().filter(e -> e.getLevel().isMoreSpecificThan(Level.WARN)).toList();
+            assertEquals(1, warnings.size(), events.toString());
+            assertEquals("[MCP] OAuth request failed. path=" + path + ": java.net.UnknownHostException: search01",
+                    warnings.get(0).getMessage().getFormattedMessage());
+            assertNull(warnings.get(0).getThrown(), "no stack trace at WARN");
+            assertTrue(events.stream().anyMatch(e -> e.getLevel() == Level.DEBUG && e.getThrown() == failure), events.toString());
+        });
     }
 
     @Test
